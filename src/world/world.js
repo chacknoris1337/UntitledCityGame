@@ -4,7 +4,7 @@ import {
   buildBarn, buildTrailer, buildScrapyard, buildBusStop, buildStreetlight, buildPowerPole,
   buildWaterTower, buildBillboard, buildPark, buildBench, buildTrashBin, buildHayBale,
   buildGunShop, buildPoliceStation, buildWarehouse, buildPond, buildMailbox,
-  makeTree, makeBush, makeRock, addCollider, addMinimap, blocker, toWorld, signBoard, signBoardFace,
+  makeTree, makeBush, makeRock, addCollider, addCircleCollider, addMinimap, blocker, toWorld, signBoard, signBoardFace,
 } from './props.js';
 import { MATS, signTexture, softDotTexture, grassTuftTexture } from './materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,7 +16,7 @@ const SIDEWALK_IN = 4.5;
 const SIDEWALK_OUT = 6.7;
 const MAIN_LEN = 300;
 const CROSS_LEN = 300;
-const MAP_HALF = 150;
+const MAP_HALF = 210;
 
 function surfaceMaterial(base, rx, ry, color) {
   const m = base.clone();
@@ -46,6 +46,15 @@ export class World {
     this.banditSpots = [];
     this.pickupSpots = [];
     this.bounds = { min: -MAP_HALF, max: MAP_HALF };
+    // Районы города: по ним HUD показывает, где сейчас герой.
+    this.districts = [
+      { id: 'downtown', name: 'ГЛАВНАЯ УЛИЦА', sub: 'центр Холлоу-Крик', minX: -60, maxX: 60, minZ: -110, maxZ: 110 },
+      { id: 'north', name: 'СЕВЕРНЫЙ ПРИГОРОД', sub: 'спальные кварталы', minX: -110, maxX: 110, minZ: -215, maxZ: -110 },
+      { id: 'industry', name: 'ПРОМЗОНА', sub: 'склады и контейнеры', minX: 95, maxX: 215, minZ: -215, maxZ: 120 },
+      { id: 'trailers', name: 'ТРЕЙЛЕРНЫЙ ПАРК', sub: 'западная окраина', minX: -215, maxX: -110, minZ: -120, maxZ: 120 },
+      { id: 'farms', name: 'ФЕРМЫ', sub: 'поля и амбары', minX: -215, maxX: 215, minZ: 110, maxZ: 215 },
+      { id: 'outskirts', name: 'ОКРАИНЫ ОКРУГА МЭЙСОН', sub: 'пустошь', minX: -215, maxX: 215, minZ: -215, maxZ: 215 },
+    ];
 
     // Сетка дорог: три вертикали и три горизонтали. Всё, что ездит и ходит,
     // опирается на этот граф (трафик, полиция, маршруты NPC).
@@ -67,6 +76,7 @@ export class World {
     this.buildTrafficLoops();
     this.buildTown();
     this.buildCountryside();
+    this.buildDistricts();
     this.buildStreetDetails();
     this.buildGrassAndFlowers();
     this.buildSkyClouds();
@@ -104,7 +114,7 @@ export class World {
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(430, 32, 18), skyMat);
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(620, 32, 18), skyMat);
     sky.frustumCulled = false;
     this.root.add(sky);
 
@@ -150,7 +160,7 @@ export class World {
 
   buildGround() {
     const gm = surfaceMaterial(MATS.grass, 110, 110);
-    const ground = mesh(new THREE.PlaneGeometry(620, 620), gm, {
+    const ground = mesh(new THREE.PlaneGeometry(880, 880), gm, {
       rot: [-Math.PI / 2, 0, 0], cast: false, receive: true,
     });
     ground.position.y = 0;
@@ -558,12 +568,12 @@ export class World {
     const hillMat = new THREE.MeshStandardMaterial({ color: 0x71875a, roughness: 1, flatShading: true });
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + rng.range(-0.1, 0.1);
-      const dist = rng.range(175, 255);
+      const dist = rng.range(268, 360);
       const hill = mesh(new THREE.IcosahedronGeometry(rng.range(26, 52), 1), hillMat, {
         pos: [Math.cos(a) * dist, rng.range(-16, -6), Math.sin(a) * dist],
         cast: false, receive: false,
       });
-      hill.scale.set(rng.range(1.4, 2.4), rng.range(0.45, 0.9), rng.range(1.4, 2.4));
+      hill.scale.set(rng.range(1.8, 2.8), rng.range(0.5, 0.95), rng.range(1.8, 2.8));
       hill.rotation.y = rng.range(0, 6);
       this.root.add(hill);
     }
@@ -727,6 +737,166 @@ export class World {
       p.scale.set(1, rand(0.5, 0.9), 1);
       this.root.add(p);
     }
+  }
+
+
+  /* -------------------------------------------------------------- районы */
+
+  /**
+   * Внешние районы за старым кольцом: промзона на востоке, фермы на юге,
+   * северный пригород и трейлерный парк на западе. Плюс указатели районов.
+   */
+  buildDistricts() {
+    const ctx = this.ctx;
+    const rng = makeRng(90210);
+
+    /* ---------------- промзона: восточный пояс (x 110..200) ---------- */
+    buildWarehouse(ctx, { x: 140, z: -70, rotY: -Math.PI / 2, w: 18, d: 13, h: 6.2, color: '#8b8f92' });
+    buildWarehouse(ctx, { x: 140, z: -18, rotY: -Math.PI / 2, w: 22, d: 15, h: 7.0, color: '#9a948a' });
+    buildWarehouse(ctx, { x: 140, z: 34, rotY: -Math.PI / 2, w: 16, d: 12, h: 5.6, color: '#828b8d' });
+    buildWarehouse(ctx, { x: 186, z: 78, rotY: -Math.PI / 2, w: 26, d: 18, h: 8.2, color: '#7d8489' });
+
+    // контейнерная площадка
+    const containerColors = ['#a8562f', '#2f5a6a', '#7a6a2f', '#5a6a4a', '#8a3a2f', '#3f4a5a'];
+    const yardX = 168;
+    const yardZ = -6;
+    this.root.add(box(46, 0.1, 40, surfaceMaterial(MATS.concrete, 8, 8), { pos: [yardX, 0.05, yardZ], cast: false }));
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 6; col++) {
+        const cx = yardX - 18 + col * 6.4 + rng.range(-0.3, 0.3);
+        const cz = yardZ - 12 + row * 9 + rng.range(-0.4, 0.4);
+        const stack = rng.int(0, 2);
+        for (let k = 0; k <= stack; k++) {
+          const matC = mat(containerColors[(row + col + k) % containerColors.length], { roughness: 0.82 });
+          this.root.add(box(6.0, 2.5, 2.6, matC, { pos: [cx, 1.25 + k * 2.52, cz], rot: [0, rng.range(-0.03, 0.03), 0] }));
+        }
+        addCollider(ctx, 0, 0, 6.2, 2.8, 2.5 * (stack + 1), 0, cx, cz, 0, 0, 'container');
+      }
+    }
+
+    // силосы и эстакада
+    for (let i = 0; i < 3; i++) {
+      const sx = 126 + i * 5.4;
+      const sz = 92;
+      this.root.add(cyl(2.2, 2.2, 12, MATS.metal, 16, { pos: [sx, 6, sz] }));
+      this.root.add(cyl(0.4, 2.3, 2.4, MATS.darkMetal, 16, { pos: [sx, 13.2, sz] }));
+      addCircleCollider(ctx, sx, sz, 2.3, 12, 0);
+    }
+
+    // фонари и разметка
+    for (let i = 0; i < 6; i++) {
+      this.root.add(buildStreetlight(ctx, 112.5, -92 + i * 34, Math.PI / 2));
+      this.root.add(buildStreetlight(ctx, 148.5, -76 + i * 34, -Math.PI / 2));
+    }
+    // сетчатый забор вокруг площадки
+    for (const [fx, fz, len, ry] of [[yardX, yardZ - 21, 46, 0], [yardX, yardZ + 21, 46, 0], [yardX - 23, yardZ, 42, Math.PI / 2], [yardX + 23, yardZ, 42, Math.PI / 2]]) {
+      const f = makeFarmFence(len);
+      f.position.set(fx, 0, fz);
+      f.rotation.y = ry;
+      this.root.add(f);
+    }
+
+    /* ---------------- северный пригород (z -150..-205) --------------- */
+    const northHouses = [
+      { x: -74, z: -170, rotY: 0 }, { x: -40, z: -174, rotY: 0 }, { x: -6, z: -170, rotY: 0 },
+      { x: 30, z: -174, rotY: 0 }, { x: 64, z: -170, rotY: 0 },
+      { x: -56, z: -196, rotY: Math.PI }, { x: 20, z: -196, rotY: Math.PI }, { x: 66, z: -196, rotY: Math.PI },
+    ];
+    northHouses.forEach((h, i) => {
+      buildHouse(ctx, {
+        x: h.x, z: h.z, rotY: h.rotY,
+        w: rng.range(7.4, 9.4), d: rng.range(7.0, 8.4),
+        stories: i % 3 === 0 ? 2 : 1, seed: 900 + i,
+      });
+    });
+    for (let i = 0; i < 5; i++) this.root.add(buildStreetlight(ctx, 7.6, -150 - i * 26, Math.PI));
+
+    /* ---------------- фермы на юге (z 120..205) --------------------- */
+    buildBarn(ctx, { x: 62, z: 168, rotY: 0.42 });
+    buildBarn(ctx, { x: -58, z: 176, rotY: -0.3 });
+    for (let i = 0; i < 2; i++) {
+      const sx = 30 + i * 5.2;
+      this.root.add(cyl(2.0, 2.0, 11, MATS.metal, 14, { pos: [sx, 5.5, 152] }));
+      this.root.add(cyl(0.35, 2.1, 2.2, MATS.darkMetal, 14, { pos: [sx, 12.1, 152] }));
+      addCircleCollider(ctx, sx, 152, 2.1, 11, 0);
+    }
+    for (let i = 0; i < 10; i++) {
+      this.root.add(buildHayBale(rng, rng.range(-90, 90), rng.range(130, 200), rng.range(0, 3)));
+    }
+    // кукурузное поле
+    const cornGeo = new THREE.ConeGeometry(0.3, 1.8, 5);
+    const cornMat = mat('#7f9147', { roughness: 1, flatShading: true });
+    const corn = new THREE.InstancedMesh(cornGeo, cornMat, 1400);
+    const mtx = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    const pnt = new THREE.Vector3();
+    let ci = 0;
+    for (let x = -20; x < 24 && ci < 1400; x += 1.7) {
+      for (let z = 132; z < 158 && ci < 1400; z += 2.3) {
+        if (rng.chance(0.14)) continue;
+        pnt.set(x + rng.range(-0.3, 0.3), 0.9, z + rng.range(-0.3, 0.3));
+        quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, 6.28));
+        scl.set(rng.range(0.85, 1.15), rng.range(0.8, 1.3), rng.range(0.85, 1.15));
+        mtx.compose(pnt, quat, scl);
+        corn.setMatrixAt(ci++, mtx);
+      }
+    }
+    corn.count = ci;
+    corn.castShadow = false;
+    corn.receiveShadow = true;
+    corn.userData.noMerge = true;
+    this.root.add(corn);
+
+    /* ---------------- трейлерный парк на западе --------------------- */
+    const trailerColors = ['#cfcabc', '#c2c8c4', '#d3c5ac', '#bdb4a4', '#c8c0b0', '#b0b8bc'];
+    for (let i = 0; i < 6; i++) {
+      buildTrailer(ctx, -150 - (i % 3) * 11, -40 + Math.floor(i / 3) * 34 + i * 4, rng.range(-0.5, 0.5), trailerColors[i]);
+    }
+    for (let i = 0; i < 4; i++) {
+      buildTrailer(ctx, -186 - (i % 2) * 9, 20 + i * 15, rng.range(-0.6, 0.6), trailerColors[(i + 3) % trailerColors.length]);
+    }
+    // фонарный столб и общая сушилка
+    this.root.add(buildStreetlight(ctx, -141, 12, -Math.PI / 2));
+    this.root.add(buildStreetlight(ctx, -141, -34, -Math.PI / 2));
+
+    /* ---------------- указатели районов ----------------------------- */
+    const signs = [
+      { x: 96, z: -3.6, rotY: Math.PI / 2, name: 'ПРОМЗОНА', sub: 'СКЛАДЫ · ТОЛЬКО ДЛЯ СВОИХ' },
+      { x: -96, z: -3.6, rotY: -Math.PI / 2, name: 'ТРЕЙЛЕРНЫЙ ПАРК', sub: 'ТИШЕ, ЧЕМ КАЖЕТСЯ' },
+      { x: 3.6, z: 118, rotY: Math.PI, name: 'ФЕРМЫ', sub: 'ОКРУГ МЭЙСОН · ДОЙЛ И КО' },
+      { x: -3.6, z: -140, rotY: 0, name: 'СЕВЕРНЫЙ ПРИГОРОД', sub: 'СПАЛЬНЫЙ РАЙОН' },
+    ];
+    for (const sg of signs) {
+      const g = new THREE.Group();
+      g.position.set(sg.x, 0, sg.z);
+      g.rotation.y = sg.rotY;
+      g.add(box(0.22, 3.2, 0.22, MATS.darkWood, { pos: [-1.7, 1.6, 0] }));
+      g.add(box(0.22, 3.2, 0.22, MATS.darkWood, { pos: [1.7, 1.6, 0] }));
+      g.add(box(4.4, 1.5, 0.18, MATS.darkWood, { pos: [0, 3.0, 0] }));
+      const face = signBoardFace({
+        text: sg.name, sub: sg.sub, bg: '#2f3a34', fg: '#efe4ca', accent: '#d9ae44',
+        key: 'dist-' + sg.name, w: 1024, h: 340, size: 0.34,
+      }, 4.2, 1.3);
+      face.position.set(0, 3.0, 0.12);
+      g.add(face);
+      this.root.add(g);
+      addCollider(ctx, 0, 0, 4.6, 0.3, 3.6, 0, sg.x, sg.z, sg.rotY, 'sign');
+    }
+
+    /* ---------------- жизнь на новых улицах ------------------------- */
+    for (const [x, z, ry] of [[-70, -168, 0], [-34, -172, 0], [3, -168, 0], [36, -172, 0], [-150, -36, Math.PI / 2], [136, -60, Math.PI], [60, 164, 1.6], [-54, 172, -0.4]]) {
+      this.idleSpots.push({ x, z, rotY: ry });
+    }
+    // машины в новых районах
+    this.carSpawns.push(
+      { x: 122, z: -44, rotY: Math.PI / 2, type: 'van', color: '#8a8f7a' },
+      { x: 160, z: 30, rotY: -Math.PI / 2, type: 'pickup', color: '#5a6a72' },
+      { x: -148, z: -20, rotY: Math.PI / 2, type: 'sedan', color: '#7a4a35' },
+      { x: -172, z: 42, rotY: -Math.PI / 2, type: 'pickup', color: '#4a5f4a' },
+      { x: 40, z: 150, rotY: Math.PI, type: 'pickup', color: '#6a5a3a' },
+      { x: -40, z: -160, rotY: 0, type: 'sedan', color: '#42586b' }
+    );
   }
 
   /* --------------------------------------------------------------- scatter */
@@ -987,6 +1157,14 @@ export class World {
       // кольцо вокруг центрального квартала
       { points: [[-5.6, -14], [-5.6, -7], [5.6, -7], [5.6, 14], [-5.6, 14]], loop: true },
     ];
+  }
+
+  /** Какой район под точкой (x, z). */
+  districtAt(x, z) {
+    for (const d of this.districts) {
+      if (x >= d.minX && x <= d.maxX && z >= d.minZ && z <= d.maxZ) return d;
+    }
+    return this.districts[this.districts.length - 1];
   }
 
   setupRoutes() {

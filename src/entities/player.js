@@ -58,7 +58,8 @@ export class Player {
     this.stepCount = 0;
 
     this.weapons = WEAPON_ORDER.map((id) => new Weapon(id));
-    this.owned = { baton: true, knife: true, revolver: true, shotgun: true };
+    // начинаем с пустыми руками: всё остальное покупается, находится или отдаётся по сюжету
+    this.owned = { fists: true };
     for (const w of this.weapons) if (!this.owned[w.id]) w.group.visible = false;
     this.current = 0;
     this.knifeOut = false;
@@ -85,6 +86,20 @@ export class Player {
   }
 
   owns(id) { return !!this.owned[id]; }
+
+  /** Список того, что реально есть в руках и в карманах — для колеса оружия. */
+  ownedList() {
+    return this.weapons
+      .map((w, index) => ({ weapon: w, index }))
+      .filter(({ weapon }) => this.owns(weapon.id) && !(weapon.id === 'knife' && this.knifeOut));
+  }
+
+  /** Выбор k-го доступного ствола (цифры 1..9). */
+  selectOwnedSlot(k) {
+    const list = this.ownedList();
+    const pickItem = list[k];
+    if (pickItem) this.setWeapon(pickItem.index);
+  }
 
   giveWeapon(id, ammo = 0, reserve = 0) {
     if (!WEAPON_DEFS[id]) return false;
@@ -387,7 +402,7 @@ export class Player {
     // ---- shooting input
     if (input.isDown('MouseLeft')) this.tryFire(cam);
     if (input.wasPressed('KeyR')) this.reload();
-    if (input.wasPressed('KeyF')) this.throwKnife(cam);
+    if (input.wasPressed('KeyQ')) this.throwKnife(cam);
   }
 
   updateInVehicle(dt, input, cam) {

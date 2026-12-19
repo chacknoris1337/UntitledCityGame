@@ -41,6 +41,7 @@ export class Director {
     this.deadIds.clear();
     this.clearActors();
     this.spawnCast(this.mission.cast);
+    if (this.mission.preCast) this.spawnCast(this.mission.preCast);
     if (this.mission.startAt) this.teleport(this.mission.startAt);
     game.hud.missionBanner(this.mission.title, this.mission.kicker ?? 'МИССИЯ', 3.8);
     game.audio.objective?.();
@@ -69,7 +70,8 @@ export class Director {
   /* ------------------------------------------------------------ актёры */
 
   spawnCast(list) {
-    if (!list || !list.length) return;
+    if (!list || !list.length) return [];
+    const created = [];
     const game = this.game;
     for (const a of list) {
       const def = CAST[a.id] ?? {};
@@ -90,7 +92,8 @@ export class Director {
         female: def.female,
         weapon: def.weapon,
         tough: def.tough,
-        storyTag: this.mission?.castTag ?? null,
+        scale: def.scale,
+        storyTag: def.role === 'enemy' ? (this.mission?.castTag ?? null) : null,
         storyId: a.id,
       });
       npc.actorId = a.id;
@@ -98,7 +101,9 @@ export class Director {
       game.scene.add(npc.group);
       game.npcManager.npcs.push(npc);
       this.actors.push(npc);
+      created.push(npc);
     }
+    return created;
   }
 
   clearActors() {
@@ -295,11 +300,56 @@ export class Director {
         // Кроу забирает деньги, избивает Дэнни и вешает на него чужое дело
         game.player.health = Math.max(55, game.player.health * 0.6);
         game.player.money = 0;
+        game.player.giveWeapon('pistol', 8, 16);
+        game.hud.toast('В кармане — чужой пистолет. Хоть что-то.', 'good');
         game.hud.money?.();
         game.player.wanted = 2;
         game.player.wantedTimer = 200;
         game.hud.toast('Вас подставили. Розыск: 2 звезды', 'bad');
         done?.();
+        break;
+      }
+      case 'lennieChat': {
+        this.spawnCast([{ id: 'lennie', x: -8.4, z: -15.2, rotY: -2.3, passive: true }]);
+        this.phase = 'scene';
+        game.cutscene.play(
+          [
+            { dur: 3.0, cam: [-4.2, 2.0, -20.4], look: [-9.4, 1.5, -15.6], speaker: '', line: '' },
+            { dur: 4.2, cam: [-6.2, 1.76, -19.4], look: [-9.0, 1.5, -15.4], speaker: 'Ленни', line: 'Дэнни. Тебя искали двое в чёрных куртках. Спрашивали, кто в городе знает все дворы.' },
+            { dur: 3.8, cam: [-6.6, 1.74, -13.2], look: [-8.2, 1.5, -16.0], speaker: 'Дэнни', line: 'И что ты сказал?' },
+            { dur: 4.0, cam: [-6.4, 1.76, -19.0], look: [-8.9, 1.5, -15.2], speaker: 'Ленни', line: 'Что в городе все знают все дворы. Но если они предложат тебе деньги — беги, Дэнни. Просто беги.' },
+          ],
+          () => {
+            this.phase = 'play';
+            done?.();
+          }
+        );
+        break;
+      }
+      case 'lennieScene': {
+        const created = this.spawnCast([{ id: 'lennie', x: 28.4, z: -55.8, rotY: 2.6, passive: true }]);
+        const body = created.find((n) => n.storyId === 'lennie');
+        if (body) {
+          body.state = 'dead';
+          body.health = 0;
+          body.deadT = 6;
+          body.fallSide = 1;
+          body.passive = true;
+        }
+        this.phase = 'scene';
+        game.cutscene.play(
+          [
+            { dur: 3.2, cam: [23.0, 2.2, -60.0], look: [28.4, 1.0, -55.8], speaker: '', line: '' },
+            { dur: 4.4, cam: [25.6, 1.5, -53.8], look: [28.4, 0.7, -55.8], speaker: 'Дэнни', line: 'Ленни... Ленни, вставай. Ты же говорил, что уйдёшь из почты до пенсии.' },
+            { dur: 4.2, cam: [25.2, 1.6, -57.6], look: [28.6, 0.8, -55.6], speaker: 'Дэнни', line: 'Они спрашивали про меня. А ты просто сказал правду.' },
+            { dur: 3.6, cam: [24.0, 2.0, -60.4], look: [28.6, 0.9, -55.4], speaker: 'Дэнни', line: 'Я заберу твою сумку. И верну её Кроу. Пустую.' },
+          ],
+          () => {
+            this.phase = 'play';
+            game.hud.toast('Ленни мёртв. Это уже не работа — это долг.', 'bad');
+            done?.();
+          }
+        );
         break;
       }
       case 'rosieScene': {

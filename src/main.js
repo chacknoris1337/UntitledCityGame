@@ -12,6 +12,8 @@ import { HUD } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
 import { ProjectileManager } from './systems/projectiles.js';
 import { Shop } from './ui/shop.js';
+import { WeaponWheel } from './ui/weaponWheel.js';
+import { VendorManager } from './entities/vendors.js';
 import { PoliceManager } from './entities/police.js';
 import { Destruction } from './systems/destruction.js';
 import { Cutscene } from './systems/cutscene.js';
@@ -87,6 +89,7 @@ class Game {
       }
     });
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.wheelOpen) { this.wheel.close(); return; }
       if (e.code === 'Escape' && this.shopOpen) { this.shop.hide(); return; }
       if (e.code === 'Escape' && this.state === 'playing') this.pauseGame();
     });
@@ -114,9 +117,13 @@ class Game {
     this.setLoading(74, 'будим жителей…');
     await nextFrame();
     this.player = new Player(this);
+    this.wheelOpen = false;
+    this.wheel = new WeaponWheel(this);
     this.projectiles = new ProjectileManager(this);
     this.npcManager = new NPCManager(this);
     this.npcManager.spawnAll();
+    this.vendors = new VendorManager(this);
+    this.vendors.spawnAll();
     this.vehicleManager = new VehicleManager(this);
     this.vehicleManager.spawnAll();
     this.police = new PoliceManager(this);
@@ -285,7 +292,9 @@ class Game {
     document.getElementById('pause').classList.add('hidden');
     this.hud.show(true);
     this.hud.updateWeapon();
-    this.hud.toast('Добро пожаловать в Hollow Creek');
+    this.hud.toast('Добро пожаловать в Холлоу-Крик');
+    const startDistrict = this.world.districtAt(this.player.position.x, this.player.position.z);
+    if (startDistrict) this.hud.setDistrict(startDistrict.name, startDistrict.sub);
     this.cameraCtrl.first = true;
     this.cameraCtrl.yaw = this.player.yaw;
     this.cameraCtrl.pitch = -0.16;
@@ -519,13 +528,14 @@ class Game {
     this.nearInteractable = best;
     if (best) {
       const labels = {
-        store: '<b>E</b> патроны и припасы · $25',
-        diner: '<b>E</b> кофе и пирог · $15',
-        clinic: '<b>E</b> лечение · $40',
+        store: '<b>E</b> магазин Марлоу',
+        diner: '<b>E</b> закусочная Рози',
+        clinic: '<b>E</b> клиника округа',
         gas: '<b>E</b> патроны для ружья · $20',
         gunshop: '<b>E</b> оружейный магазин',
       };
-      this.hud.setPrompt(labels[best.type] ?? `<b>E</b> ${best.label}`);
+      if (best.type === 'vendor') this.hud.setPrompt(`<b>E</b> поговорить · ${best.name}`);
+      else this.hud.setPrompt(labels[best.type] ?? `<b>E</b> ${best.label}`);
     } else {
       this.hud.setPrompt('');
     }
@@ -559,8 +569,12 @@ class Game {
     if (!it) return;
     this.interactCooldown = 0.6;
     const p = this.player;
+    if (it.type === 'vendor') {
+      this.shop.show(it.catalog);
+      return;
+    }
     if (it.type === 'gunshop') {
-      this.shop.show();
+      this.shop.show('guns');
       return;
     }
     if (it.type === 'store') {
@@ -681,6 +695,25 @@ class Game {
     this.worldMinutes += dt * 0.7;
     this.interactCooldown = Math.max(0, this.interactCooldown - dt);
 
+    // колесо оружия: пока открыто — мир замедлен, герой не управляется
+    if (this.input.wasPressed('KeyF') && !this.player.dead && !this.player.vehicle) this.wheel.toggle();
+    if (this.wheelOpen) {
+      this.wheel.update(dt);
+      const slow = dt * 0.15;
+      this.player.update(slow, NULL_INPUT, this.cameraCtrl);
+      this.npcManager.update(slow, this.player);
+      this.vehicleManager.update(slow, this.player);
+      this.police.update(slow);
+      this.cameraCtrl.update(dt, this.player, this.effects);
+      this.projectiles.update(slow);
+      this.destruction.update(slow);
+      this.effects.update(slow);
+      this.hud.update(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.input.endFrame();
+      return;
+    }
+
     const mouse = this.input.consumeMouse();
     if (document.pointerLockElement && !this.player.dead) {
       this.cameraCtrl.addLook(mouse.dx, mouse.dy);
@@ -689,8 +722,8 @@ class Game {
     if (wheel !== 0 && !this.player.dead && !this.player.vehicle) {
       this.player.nextWeapon(wheel > 0 ? 1 : -1);
     }
-    for (let i = 0; i < 8; i++) {
-      if (this.input.wasPressed('Digit' + (i + 1)) && !this.player.dead) this.player.setWeapon(i);
+    for (let i = 0; i < 9; i++) {
+      if (this.input.wasPressed('Digit' + (i + 1)) && !this.player.dead) this.player.selectOwnedSlot(i);
     }
     if (this.input.wasPressed('KeyM')) {
       const muted = this.audio.toggleMute();
@@ -704,6 +737,12 @@ class Game {
     this.police.update(dt);
     this.cameraCtrl.update(dt, this.player, this.effects);
 
+    this.districtTimer = (this.districtTimer ?? 0) - dt;
+    if (this.districtTimer <= 0) {
+      this.districtTimer = 0.6;
+      const d = this.world.districtAt(this.player.position.x, this.player.position.z);
+      if (d) this.hud.setDistrict(d.name, d.sub);
+    }
     this.director.update(dt);
     this.updatePickups(dt);
     this.updateInteractions();

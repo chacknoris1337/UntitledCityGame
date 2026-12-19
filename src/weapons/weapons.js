@@ -5,8 +5,8 @@ import { box, cyl, sphere, mesh, mat, clamp, damp } from '../core/utils.js';
 
 export const WEAPON_DEFS = {
   fists: {
-    id: 'fists', name: 'КУЛАКИ', slot: 0, melee: true,
-    damage: 12, range: 1.7, cooldown: 0.45,
+    id: 'fists', name: 'КУЛАКИ', slot: 0, melee: true, bare: true,
+    damage: 14, range: 1.75, cooldown: 0.38, swing: 0.2,
   },
   baton: {
     id: 'baton', name: 'БИТА', slot: 1, melee: true,
@@ -49,7 +49,7 @@ export const WEAPON_DEFS = {
 };
 
 /** Порядок слотов в инвентаре. */
-export const WEAPON_ORDER = ['baton', 'knife', 'axe', 'revolver', 'pistol', 'smg', 'shotgun', 'rifle'];
+export const WEAPON_ORDER = ['fists', 'baton', 'knife', 'axe', 'revolver', 'pistol', 'smg', 'shotgun', 'rifle'];
 
 const GUNMETAL = new THREE.MeshStandardMaterial({ color: 0x2c3033, roughness: 0.34, metalness: 0.92 });
 const DARKSTEEL = new THREE.MeshStandardMaterial({ color: 0x1c1f21, roughness: 0.42, metalness: 0.85 });

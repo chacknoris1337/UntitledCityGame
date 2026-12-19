@@ -1,14 +1,9 @@
-const CATALOG = [
-  { id: 'axe', kind: 'weapon', price: 90, name: 'ТОПОР', sub: 'тяжёлый ближний бой · ломает заборы' },
-  { id: 'pistol', kind: 'weapon', price: 320, name: 'ПИСТОЛЕТ', sub: '12 патронов · быстрый и точный' },
-  { id: 'rifle', kind: 'weapon', price: 780, name: 'ОХОТНИЧЬЕ РУЖЬЁ', sub: 'оптика · 5 патронов · 180 м' },
-  { id: 'smg', kind: 'weapon', price: 1150, name: 'ПИСТОЛЕТ-ПУЛЕМЁТ', sub: '30 патронов · автоматический' },
-  { id: 'ammo9', kind: 'ammo', price: 25, name: 'ПАТРОНЫ 9 мм', sub: '24 патрона для пистолета и ПП', ammo: '9mm', amount: 24 },
-  { id: 'ammo12', kind: 'ammo', price: 30, name: 'ПАТРОНЫ 12-ГО КАЛИБРА', sub: '12 патронов для ружья', ammo: '12g', amount: 12 },
-  { id: 'ammo308', kind: 'ammo', price: 45, name: 'ПАТРОНЫ .308', sub: '10 патронов для охотничьего ружья', ammo: '308', amount: 10 },
-  { id: 'ammo38', kind: 'ammo', price: 20, name: 'ПАТРОНЫ .38', sub: '18 патронов для револьвера', ammo: '38', amount: 18 },
-];
+import { CATALOGS } from './catalogs.js';
 
+/**
+ * Витрина торговца. Один и тот же экран открывают разные NPC за прилавками:
+ * оружейник, Марлоу в магазине, Рози в закусочной, медсестра в клинике.
+ */
 export class Shop {
   constructor(game) {
     this.game = game;
@@ -16,6 +11,11 @@ export class Shop {
     this.listEl = document.getElementById('shopList');
     this.moneyEl = document.getElementById('shopMoney');
     this.tipEl = document.getElementById('shopTip');
+    this.titleEl = document.getElementById('shopTitle');
+    this.kickerEl = document.getElementById('shopKicker');
+    this.vendorEl = document.getElementById('shopVendor');
+    this.catalogId = 'guns';
+    this.catalog = CATALOGS.guns;
     this.open = false;
     this.msgTimer = null;
     document.getElementById('shopClose')?.addEventListener('click', () => this.hide());
@@ -25,11 +25,22 @@ export class Shop {
     this.build();
   }
 
+  setCatalog(id) {
+    const next = CATALOGS[id] ? id : 'guns';
+    if (this.catalogId === next && this.rows) return;
+    this.catalogId = next;
+    this.catalog = CATALOGS[next];
+    if (this.titleEl) this.titleEl.textContent = this.catalog.title;
+    if (this.kickerEl) this.kickerEl.textContent = this.catalog.kicker;
+    if (this.vendorEl) this.vendorEl.textContent = this.catalog.vendor ?? '';
+    this.build();
+  }
+
   build() {
     if (!this.listEl) return;
     this.listEl.innerHTML = '';
     this.rows = new Map();
-    for (const item of CATALOG) {
+    for (const item of this.catalog.items) {
       const row = document.createElement('button');
       row.className = 'shop-item';
       row.type = 'button';
@@ -48,8 +59,8 @@ export class Shop {
   refresh() {
     const p = this.game.player;
     if (this.moneyEl) this.moneyEl.textContent = '$ ' + Math.round(p.money).toLocaleString('ru-RU');
-    for (const item of CATALOG) {
-      const row = this.rows.get(item.id);
+    for (const item of this.catalog.items) {
+      const row = this.rows?.get(item.id);
       if (!row) continue;
       let owned = false;
       if (item.kind === 'weapon') owned = p.owns(item.id);
@@ -60,8 +71,9 @@ export class Shop {
     }
   }
 
-  show() {
-    if (this.open || !this.el) return;
+  show(catalogId = 'guns') {
+    if (!this.el) return;
+    this.setCatalog(catalogId);
     this.open = true;
     this.el.classList.remove('hidden');
     this.refresh();
@@ -95,6 +107,10 @@ export class Shop {
       this.say('Уже есть в инвентаре', false);
       return;
     }
+    if (item.kind === 'heal' && p.health >= p.maxHealth && item.amount < 100) {
+      this.say('Сейчас это не нужно', false);
+      return;
+    }
     if (p.money < item.price) {
       game.audio.deny();
       this.say('Не хватает денег', false);
@@ -109,9 +125,11 @@ export class Shop {
         w.ammo = w.magSize;
         w.reserve += w.magSize * 2;
       }
-      this.say(`${item.name} — в инвентаре (клавиша ${game.player.weapons.findIndex((x) => x.id === item.id) + 1})`);
+      const slot = p.ownedList().findIndex((it) => it.weapon.id === item.id) + 1;
+      this.say(`${item.name} — в инвентаре (слот ${slot} на колесе F)`);
       game.hud.toast(`Куплено: ${item.name}`, 'good');
-    } else {
+      game.hud.refreshWeapons();
+    } else if (item.kind === 'ammo') {
       const targets = p.weapons.filter((w) => w.def.ammo === item.ammo && p.owns(w.id));
       if (!targets.length) {
         p.money += item.price;
@@ -121,6 +139,23 @@ export class Shop {
       }
       for (const w of targets) w.reserve += item.amount;
       this.say(`${item.name} +${item.amount} в запас`);
+    } else if (item.kind === 'heal') {
+      p.heal(item.amount);
+      this.say(`${item.name} · +${item.amount} здоровья`);
+    } else if (item.kind === 'health') {
+      p.maxHealth += 15;
+      p.heal(15);
+      this.say(`${item.name} · максимум здоровья +15`);
+    } else if (item.kind === 'info') {
+      const hints = [
+        'Рози: «Кроу не любит свет. Днём его люди спят, ночью — злые».',
+        'Рози: «На складе у восточной дороги всегда кто-то есть. Всегда».',
+        'Рози: «Рэй пьёт в амбаре на северной дороге. И не один».',
+        'Рози: «Шериф Хейз честный. Его помощник — нет».',
+        'Рози: «Если что — задняя дверь у меня всегда открыта».',
+      ];
+      game.hud.say('Рози', hints[Math.floor(Math.random() * hints.length)].replace('Рози: «', '').replace('»', ''), 5);
+      this.say('Слух записан');
     }
     game.hud.updateWeapon();
     this.refresh();

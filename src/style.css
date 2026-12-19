@@ -409,3 +409,67 @@ canvas#game { position: absolute; inset: 0; width: 100%; height: 100%; display: 
   font-size: 34px; font-weight: 800; letter-spacing: .04em; color: #f7f0dc;
   text-shadow: 0 4px 30px rgba(0,0,0,.85);
 }
+
+
+/* ------------------------------------------------------- колесо оружия */
+.wheel { position: fixed; inset: 0; z-index: 36; pointer-events: none; }
+.wheel-dim {
+  position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(8,8,10,.45), rgba(8,8,10,.72));
+  opacity: 0; transition: opacity .16s ease;
+}
+.wheel.in .wheel-dim { opacity: 1; }
+.wheel-ring {
+  position: absolute; left: 50%; top: 50%; width: 560px; height: 560px;
+  margin: -280px 0 0 -280px; border-radius: 50%;
+  border: 2px solid rgba(233,220,194,.22);
+  box-shadow: inset 0 0 60px rgba(0,0,0,.55), 0 0 0 26px rgba(20,18,14,.25);
+  background: radial-gradient(circle, rgba(24,22,18,.62) 40%, rgba(24,22,18,.25) 62%, transparent 68%);
+  backdrop-filter: blur(3px);
+  opacity: 0; transform: scale(.94); transition: opacity .16s ease, transform .18s cubic-bezier(.2,.8,.2,1);
+}
+.wheel.in .wheel-ring { opacity: 1; transform: scale(1); }
+.wheel-items { position: absolute; inset: 0; }
+.wheel-item {
+  position: absolute; transform: translate(-50%, -50%);
+  min-width: 132px; padding: 9px 12px; text-align: center;
+  border: 1px solid rgba(233,220,194,.14); background: rgba(28,26,22,.82);
+  color: rgba(240,231,210,.75); opacity: 0;
+  transition: background .12s ease, border-color .12s ease, color .12s ease, transform .12s ease;
+}
+.wheel.in .wheel-item { opacity: 1; }
+.wheel-item .wi-key {
+  display: inline-block; font-size: 9px; letter-spacing: .1em; color: rgba(240,231,210,.4);
+  border: 1px solid rgba(240,231,210,.2); padding: 0 4px; margin-right: 6px;
+}
+.wheel-item .wi-name { font-size: 12px; font-weight: 700; letter-spacing: .1em; }
+.wheel-item .wi-ammo { display: block; font-size: 10px; color: rgba(240,231,210,.45); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.wheel-item.sel {
+  background: rgba(217,174,68,.16); border-color: rgba(217,174,68,.85); color: #fdf6e6;
+  transform: translate(-50%, -50%) scale(1.06);
+  box-shadow: 0 0 24px rgba(217,174,68,.25);
+}
+.wheel-item.sel .wi-ammo { color: rgba(255,240,205,.8); }
+.wheel-center {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 240px; text-align: center; opacity: 0; transition: opacity .16s ease;
+}
+.wheel.in .wheel-center { opacity: 1; }
+.wheel-open #weapons, .wheel-open #crosshair { opacity: 0; }
+.wheel-name { font-size: 20px; font-weight: 800; letter-spacing: .12em; color: #f7f0dc; }
+.wheel-ammo { font-size: 12px; color: rgba(240,231,210,.6); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.wheel-hint { font-size: 9px; letter-spacing: .18em; color: rgba(240,231,210,.32); margin-top: 14px; }
+
+.shop-vendor {
+  margin-top: 6px; font-size: 11px; letter-spacing: .12em; color: rgba(233,220,194,.5);
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------- район под ногами */
+#district { line-height: 1.35; transition: opacity .35s ease; }
+#district b { display: block; font-weight: 700; letter-spacing: .18em; }
+#district span { display: block; font-size: 9px; letter-spacing: .14em; color: rgba(233,220,194,.45); margin-top: 2px; }
+#district.show { animation: districtIn .5s ease; }
+@keyframes districtIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
