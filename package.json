@@ -1,0 +1,29 @@
+{
+  "name": "hollow-creek",
+  "version": "1.0.0",
+  "description": "Hollow Creek \u2014 3D open-world rural suburb game for the browser (Three.js)",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chacknoris1337/UntitledCityGame.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/chacknoris1337/UntitledCityGame/issues"
+  },
+  "homepage": "https://github.com/chacknoris1337/UntitledCityGame#readme",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  },
+  "type": "module"
+}
