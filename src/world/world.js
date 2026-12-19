@@ -628,6 +628,12 @@ export class World {
       map: grassTuftTexture(), alphaTest: 0.42, side: THREE.DoubleSide,
       roughness: 0.95, color: 0xd8e0c4,
     });
+    // keep tufts off the paved lots around buildings
+    const lots = (this.ctx.minimap ?? []).map((b) => ({
+      x0: b.x - b.w / 2 - 4.5, x1: b.x + b.w / 2 + 4.5,
+      z0: b.z - b.d / 2 - 4.5, z1: b.z + b.d / 2 + 4.5,
+    }));
+    const onLot = (x, z) => lots.some((l) => x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1);
     const count = 3200;
     const grass = new THREE.InstancedMesh(tuftGeo, tuftMat, count);
     const m = new THREE.Matrix4();
@@ -642,6 +648,7 @@ export class World {
       if (Math.abs(x) < 11.5 || Math.abs(z) < 11.5) continue;
       if (x > 24 && x < 64 && z > -40 && z < -4) continue;
       if (x > 8 && x < 24 && z > 12 && z < 26) continue;
+      if (onLot(x, z)) continue;
       pos.set(x, 0, z);
       q.setFromAxisAngle(up, rng.range(0, 6.28));
       const s = rng.range(0.75, 1.5);
