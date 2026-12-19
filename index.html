@@ -63,6 +63,17 @@
         <div id="damage-dir" class="damage-dir"></div>
       </div>
 
+      <div id="wheel" class="wheel hidden">
+        <div class="wheel-dim"></div>
+        <div class="wheel-ring"></div>
+        <div id="wheelItems" class="wheel-items"></div>
+        <div class="wheel-center">
+          <div id="wheelName" class="wheel-name">КУЛАКИ</div>
+          <div id="wheelAmmo" class="wheel-ammo">без оружия</div>
+          <div class="wheel-hint">ЛКМ / F — взять · Esc — отмена</div>
+        </div>
+      </div>
+
       <div id="cine" class="cine hidden">
         <div class="cine-bar cine-top"></div>
         <div class="cine-bar cine-bottom"></div>
@@ -82,8 +93,9 @@
         <div class="shop-card">
           <div class="shop-head">
             <div>
-              <div class="shop-kicker">HOLLOW CREEK GUNS · ЛИЦЕНЗИЯ ОКРУГА МЭЙСОН</div>
-              <h2>ОРУЖЕЙНЫЙ МАГАЗИН</h2>
+              <div id="shopKicker" class="shop-kicker">HOLLOW CREEK GUNS · ЛИЦЕНЗИЯ ОКРУГА МЭЙСОН</div>
+              <h2 id="shopTitle">ОРУЖЕЙНЫЙ МАГАЗИН</h2>
+              <div id="shopVendor" class="shop-vendor">Ленни Бейтс за прилавком</div>
             </div>
             <div class="shop-head-right">
               <div id="shopMoney" class="shop-money">$ 0</div>
@@ -113,7 +125,8 @@
                 <li><b>Мышь</b><span>камера / прицел (ПКМ)</span></li>
                 <li><b>ЛКМ</b><span>атака</span></li>
                 <li><b>1 – 8</b><span>оружие · колесо мыши</span></li>
-                <li><b>F</b><span>метнуть нож</span></li>
+                <li><b>F</b><span>колесо оружия</span></li>
+                <li><b>Q</b><span>метнуть нож</span></li>
                 <li><b>R</b><span>перезарядка</span></li>
                 <li><b>E</b><span>сесть в машину / предмет</span></li>
                 <li><b>M</b><span>звук</span><b>Esc</b><span>пауза</span></li>
@@ -128,7 +141,8 @@
               </p>
               <p class="muted">
                 Сделка, предательство, розыск — и дорога обратно. Жёлтый маркер ведёт
-                к цели миссии, пробел пропускает катсцену, E открывает двери и магазины.
+                к цели миссии, пробел пропускает катсцену, F — колесо оружия, E — двери
+                и торговцы за прилавками.
               </p>
               <div class="keys-hint">Кликните, чтобы захватить курсор</div>
             </div>

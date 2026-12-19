@@ -7,6 +7,7 @@ const SLOT_DATA = WEAPON_ORDER.map((id, i) => ({
   weapon: id,
 }));
 
+
 export class HUD {
   constructor(game) {
     this.game = game;
@@ -16,6 +17,7 @@ export class HUD {
       wanted: document.getElementById('wanted'),
       clock: document.getElementById('clock'),
       objective: document.getElementById('objective'),
+      district: document.getElementById('district'),
       subtitle: document.getElementById('subtitle'),
       subSpeaker: document.getElementById('subtitleSpeaker'),
       subText: document.getElementById('subtitleText'),
@@ -44,6 +46,7 @@ export class HUD {
     this.lastWanted = -1;
     this.promptText = '';
     this.objectiveKey = '';
+    this.districtName = '';
     this.subTimer = 0;
     this.bannerTimer = 0;
     this.hitTimer = null;
@@ -52,17 +55,28 @@ export class HUD {
     this.buildWanted();
   }
 
+  /** Панель оружия показывает только то, что реально есть у героя. */
   buildWeapons() {
+    if (!this.el.weapons) return;
     this.el.weapons.innerHTML = '';
-    for (let i = 0; i < SLOT_DATA.length; i++) {
-      const d = SLOT_DATA[i];
+    this.slots = [];
+    this.lastAmmoText = [];
+    const p = this.game.player;
+    if (!p) return;
+    const list = p.ownedList ? p.ownedList() : p.weapons.map((w, index) => ({ weapon: w, index }));
+    this.ownedSig = list.map((it) => it.weapon.id).join(',');
+    list.forEach((it, k) => {
       const slot = document.createElement('div');
       slot.className = 'wslot';
-      slot.innerHTML = `<span class="wkey">${d.key}</span><span class="wname">${d.name}</span><span class="wammo">—</span>`;
+      slot.innerHTML = `<span class="wkey">${k + 1}</span><span class="wname">${it.weapon.def.name}</span><span class="wammo">—</span>`;
       this.el.weapons.appendChild(slot);
-      this.slots.push({ el: slot, ammo: slot.querySelector('.wammo') });
+      this.slots.push({ el: slot, ammo: slot.querySelector('.wammo'), index: it.index, weapon: it.weapon });
       this.lastAmmoText.push('');
-    }
+    });
+  }
+
+  refreshWeapons() {
+    this.buildWeapons();
   }
 
   buildWanted() {
@@ -73,6 +87,20 @@ export class HUD {
       this.el.wanted.appendChild(s);
       this.stars.push(s);
     }
+  }
+
+  /** Название района в левом верхнем углу. */
+  setDistrict(name, sub = '') {
+    if (!this.el.district || this.districtName === name) return;
+    this.districtName = name;
+    this.el.district.classList.remove('show');
+    // небольшая перерисовка «карточки района»
+    requestAnimationFrame(() => {
+      this.el.district.innerHTML = sub
+        ? `<b>${name}</b><span>${sub}</span>`
+        : `<b>${name}</b>`;
+      this.el.district.classList.add('show');
+    });
   }
 
   setPrompt(text) {
@@ -171,16 +199,16 @@ export class HUD {
     const clockText = `${hh}:${mm}`;
     if (this.el.clock.textContent !== clockText) this.el.clock.textContent = clockText;
 
-    // weapons
+    // weapons — состав меняется покупками и находками, поэтому сверяем подпись
+    const sig = p.ownedList ? p.ownedList().map((it) => it.weapon.id).join(',') : '';
+    if (sig !== this.ownedSig) this.buildWeapons();
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
-      const active = i === p.current;
+      const active = s.index === p.current;
       s.el.classList.toggle('active', active);
-      const weapon = p.weapons[i];
-      const owned = p.owns ? p.owns(weapon.id) : true;
-      s.el.classList.toggle('locked', !owned);
+      const weapon = s.weapon;
       let text = '—';
-      if (owned && !weapon.isMelee) {
+      if (!weapon.isMelee) {
         text = weapon.reloading > 0 ? '…' : `${weapon.ammo} · ${weapon.reserve}`;
       }
       if (text !== this.lastAmmoText[i]) {

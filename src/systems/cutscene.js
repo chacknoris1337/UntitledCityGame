@@ -59,6 +59,8 @@ export class Cutscene {
     const dir = new THREE.Vector3();
     this.game.camera.getWorldDirection(dir);
     this.fromLook.copy(this.game.camera.position).addScaledVector(dir, 12);
+    // первый кадр всегда ставится «склейкой», а не полётом через полкарты
+    this.snap = true;
     this.game.hud.show(false);
     this.el?.root?.classList.remove('hidden');
     this.el?.hint?.classList.remove('faded');
@@ -75,6 +77,13 @@ export class Cutscene {
     const s = this.shots[this.index];
     this.targetPos.fromArray(s.cam);
     this.targetLook.fromArray(s.look);
+    // если кадр далеко от текущей камеры — режем, а не летим
+    const jump = this.game.camera.position.distanceTo(this.targetPos);
+    if (this.snap || s.cut || jump > 14) {
+      this.fromPos.copy(this.targetPos);
+      this.fromLook.copy(this.targetLook);
+    }
+    this.snap = false;
     if (s.from) this.fromPos.fromArray(s.from);
     if (s.fromLook) this.fromLook.fromArray(s.fromLook);
     if (this.el) {

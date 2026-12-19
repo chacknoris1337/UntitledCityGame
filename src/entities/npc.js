@@ -39,6 +39,7 @@ export class NPC {
         hatColor: opts.hatColor,
         female: opts.female,
         longSleeves: opts.longSleeves,
+        scale: opts.scale,
       };
     }
     this.rig = new Humanoid(rigOpts);
@@ -48,7 +49,9 @@ export class NPC {
     this.rig.head.traverse((o) => { if (o.isMesh) o.userData.part = 'head'; });
     this.group.traverse((o) => { if (o.isMesh) o.userData.npc = this; });
 
-    this.position = new THREE.Vector3(opts.x ?? 0, 0, opts.z ?? 0);
+    /** Уровень пола: внутри зданий NPC стоит на приподнятом полу, а не в земле. */
+    this.baseY = opts.y ?? 0;
+    this.position = new THREE.Vector3(opts.x ?? 0, this.baseY, opts.z ?? 0);
     this.group.position.copy(this.position);
     this.yaw = opts.rotY ?? rand(0, Math.PI * 2);
     this.targetYaw = this.yaw;
@@ -385,7 +388,7 @@ export class NPC {
 
     if (this.horse) this.syncHorse(dt);
     else {
-      this.group.position.set(this.position.x, 0, this.position.z);
+      this.group.position.set(this.position.x, this.baseY, this.position.z);
       this.group.rotation.y = this.yaw;
     }
 
