@@ -380,6 +380,7 @@ export class Humanoid {
   }
 
   update(dt, s = {}) {
+    const mountPose = !!s.mounted;
     this.time += dt;
     this.phase0 = this.phase;
     const speed = s.speed ?? 0;
@@ -434,6 +435,16 @@ export class Humanoid {
     const kneeLift = 0.75 + 0.35 * crouchAmt;
     this.hipL.hip.rotation.x = damp(this.hipL.hip.rotation.x, -legL + crouchAmt * 0.55, 16, dt);
     this.hipR.hip.rotation.x = damp(this.hipR.hip.rotation.x, -legR + crouchAmt * 0.55, 16, dt);
+    if (mountPose) {
+      // посадка верхом: колени вперёд и в стороны
+      this.hips.position.y = 0.9;
+      for (const [leg, side] of [[this.hipL, -1], [this.hipR, 1]]) {
+        leg.hip.rotation.x = damp(leg.hip.rotation.x, -1.32, 14, dt);
+        leg.hip.rotation.z = damp(leg.hip.rotation.z, side * 0.48, 14, dt);
+        leg.knee.rotation.x = damp(leg.knee.rotation.x, 1.5, 14, dt);
+      }
+      this.head.rotation.x = damp(this.head.rotation.x, 0.05, 8, dt);
+    }
     this.hipL.knee.rotation.x = damp(
       this.hipL.knee.rotation.x,
       Math.max(0, Math.sin(this.phase + 0.9)) * swingAmp * kneeLift * 1.8 + crouchAmt * 1.0,

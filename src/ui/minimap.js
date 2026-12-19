@@ -8,7 +8,7 @@ export class Minimap {
     this.scale = this.size / this.view; // px per meter
     this.base = document.createElement('canvas');
     this.baseScale = 2; // px per meter on the baked map
-    this.extent = 170;
+    this.extent = 190;
     this.base.width = this.base.height = this.extent * 2 * this.baseScale;
     this.bake();
   }
@@ -145,7 +145,7 @@ export class Minimap {
       c.save();
       c.translate(mx, my);
       c.rotate(-(v.yaw ?? 0));
-      c.fillStyle = 'rgba(200,210,220,.75)';
+      c.fillStyle = v.police ? 'rgba(90,170,230,.9)' : 'rgba(200,210,220,.75)';
       c.fillRect(-2.4, -5.2, 4.8, 10.4);
       c.restore();
     }
@@ -157,6 +157,14 @@ export class Minimap {
       if (n.isDead) {
         c.fillStyle = 'rgba(60,50,45,.7)';
         c.fillRect(mx - 1.5, my - 1.5, 3, 3);
+      } else if (n.isCop) {
+        c.fillStyle = '#4a9ad8';
+        c.beginPath();
+        c.arc(mx, my, 2.8, 0, 6.283);
+        c.fill();
+        c.strokeStyle = 'rgba(16,24,34,.8)';
+        c.lineWidth = 1;
+        c.stroke();
       } else if (n.isBandit) {
         c.fillStyle = '#e0593a';
         c.beginPath();

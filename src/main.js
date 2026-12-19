@@ -10,6 +10,10 @@ import { AudioEngine } from './core/audio.js';
 import { Effects } from './systems/effects.js';
 import { HUD } from './ui/hud.js';
 import { Minimap } from './ui/minimap.js';
+import { ProjectileManager } from './systems/projectiles.js';
+import { Shop } from './ui/shop.js';
+import { PoliceManager } from './entities/police.js';
+import { Destruction } from './systems/destruction.js';
 import { rand } from './core/utils.js';
 
 const OBJECTIVE_DEFS = [
@@ -76,11 +80,12 @@ class Game {
     document.getElementById('resumeBtn').addEventListener('click', () => this.resumeGame());
     document.getElementById('quitBtn').addEventListener('click', () => this.quitToMenu());
     this.canvas.addEventListener('click', () => {
-      if (this.state === 'playing' && !document.pointerLockElement) {
+      if (this.state === 'playing' && !this.shopOpen && !document.pointerLockElement) {
         this.canvas.requestPointerLock?.();
       }
     });
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && this.shopOpen) { this.shop.hide(); return; }
       if (e.code === 'Escape' && this.state === 'playing') this.pauseGame();
     });
   }
@@ -98,6 +103,7 @@ class Game {
     this.setLoading(34, 'прокладываем главную улицу…');
     await nextFrame();
     this.world = new World(this.scene);
+    this.destruction = new Destruction(this);
     this.setupEnvironment();
     this.setLoading(62, 'заселяем дома и магазины…');
     await nextFrame();
@@ -106,10 +112,12 @@ class Game {
     this.setLoading(74, 'будим жителей…');
     await nextFrame();
     this.player = new Player(this);
+    this.projectiles = new ProjectileManager(this);
     this.npcManager = new NPCManager(this);
     this.npcManager.spawnAll();
     this.vehicleManager = new VehicleManager(this);
     this.vehicleManager.spawnAll();
+    this.police = new PoliceManager(this);
     this.cameraCtrl = new ThirdPersonCamera(this.camera, this.world);
     this.cameraCtrl.yaw = 0;
     this.setLoading(88, 'развешиваем указатели…');
@@ -118,6 +126,7 @@ class Game {
     this.setupPickups();
     this.setupObjectiveMarker();
     this.minimap = new Minimap(document.getElementById('minimap'), this.world);
+    this.shop = new Shop(this);
     this.setLoading(100, 'готово');
     await nextFrame();
     document.getElementById('loading').classList.add('done');
@@ -307,7 +316,7 @@ class Game {
   }
 
   onPointerLockChange() {
-    if (!document.pointerLockElement && this.state === 'playing') {
+    if (!document.pointerLockElement && this.state === 'playing' && !this.shopOpen) {
       this.pauseGame();
     }
   }
@@ -353,6 +362,10 @@ class Game {
         this.player.addMoney(150);
         this.hud.toast('Свалка зачищена. +$150', 'good');
       }
+    } else if (npc.isCop) {
+      this.player.wanted = Math.min(5, this.player.wanted + 1.6);
+      this.player.wantedTimer = 90;
+      this.hud.toast('Убит полицейский. Погоня усиливается.', 'bad');
     } else {
       this.player.wanted = Math.min(5, this.player.wanted + 1.25);
       this.player.wantedTimer = 60;
@@ -466,6 +479,15 @@ class Game {
       this.hud.setPrompt('<b>E</b> выйти из машины');
       return;
     }
+    const knife = this.projectiles.nearestKnife(this.player.position, 2.4);
+    if (knife && this.player.knifeOut) {
+      this.nearKnife = knife;
+      this.nearCar = null;
+      this.nearInteractable = null;
+      this.hud.setPrompt('<b>E</b> подобрать нож');
+      return;
+    }
+    this.nearKnife = null;
     const car = this.vehicleManager.nearest(this.player.position, 4.0);
     this.nearCar = car;
     if (car) {
@@ -488,6 +510,7 @@ class Game {
         diner: '<b>E</b> кофе и пирог · $15',
         clinic: '<b>E</b> лечение · $40',
         gas: '<b>E</b> патроны для ружья · $20',
+        gunshop: '<b>E</b> оружейный магазин',
       };
       this.hud.setPrompt(labels[best.type] ?? `<b>E</b> ${best.label}`);
     } else {
@@ -509,10 +532,24 @@ class Game {
       this.interactCooldown = 0.5;
       return;
     }
+    if (this.nearKnife) {
+      const knife = this.nearKnife;
+      this.projectiles.take(knife);
+      this.player.setKnifeOut(false);
+      this.audio.pickup();
+      this.hud.toast('Нож снова в руке', 'good');
+      this.nearKnife = null;
+      this.interactCooldown = 0.4;
+      return;
+    }
     const it = this.nearInteractable;
     if (!it) return;
     this.interactCooldown = 0.6;
     const p = this.player;
+    if (it.type === 'gunshop') {
+      this.shop.show();
+      return;
+    }
     if (it.type === 'store') {
       if (p.money < 25) {
         this.audio.deny();
@@ -581,6 +618,24 @@ class Game {
 
   loop() {
     const dt = Math.min(this.clock.getDelta(), 0.05);
+    if (this.shopOpen) {
+      // мир живёт, но игрок не управляет персонажем
+      this.elapsed += dt;
+      this.worldMinutes += dt * 0.7;
+      this.player.update(dt, NULL_INPUT, this.cameraCtrl);
+      this.npcManager.update(dt, this.player);
+      this.vehicleManager.update(dt, this.player);
+      this.police.update(dt);
+      this.cameraCtrl.update(dt, this.player, this.effects);
+      this.projectiles.update(dt);
+      this.destruction.update(dt);
+      this.effects.update(dt);
+      this.world.updateSun(this.player.position);
+      this.hud.update(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.input.endFrame();
+      return;
+    }
     if (this.state === 'menu') {
       this.updateMenu(dt);
       this.renderer.render(this.scene, this.camera);
@@ -604,7 +659,7 @@ class Game {
     if (wheel !== 0 && !this.player.dead && !this.player.vehicle) {
       this.player.nextWeapon(wheel > 0 ? 1 : -1);
     }
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 8; i++) {
       if (this.input.wasPressed('Digit' + (i + 1)) && !this.player.dead) this.player.setWeapon(i);
     }
     if (this.input.wasPressed('KeyM')) {
@@ -616,11 +671,14 @@ class Game {
     this.player.update(dt, this.input, this.cameraCtrl);
     this.npcManager.update(dt, this.player);
     this.vehicleManager.update(dt, this.player);
+    this.police.update(dt);
     this.cameraCtrl.update(dt, this.player, this.effects);
 
     this.updateObjectives(dt);
     this.updatePickups(dt);
     this.updateInteractions();
+    this.projectiles.update(dt);
+    this.destruction.update(dt);
     this.effects.update(dt);
     this.world.updateSun(this.player.position);
 
@@ -672,6 +730,13 @@ class Game {
     this.effects?.update(dt);
   }
 }
+
+const NULL_INPUT = {
+  isDown: () => false,
+  wasPressed: () => false,
+  consumeMouse: () => ({ dx: 0, dy: 0 }),
+  consumeWheel: () => 0,
+};
 
 function nextFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));

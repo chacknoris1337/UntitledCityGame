@@ -3,6 +3,7 @@ import {
   createCtx, buildHouse, buildStore, buildDiner, buildGasStation, buildClinic, buildChurch,
   buildBarn, buildTrailer, buildScrapyard, buildBusStop, buildStreetlight, buildPowerPole,
   buildWaterTower, buildBillboard, buildPark, buildBench, buildTrashBin, buildHayBale,
+  buildGunShop, buildPoliceStation, buildWarehouse, buildPond, buildMailbox,
   makeTree, makeBush, makeRock, addCollider, addMinimap, blocker, toWorld, signBoard, signBoardFace,
 } from './props.js';
 import { MATS, signTexture, softDotTexture, grassTuftTexture } from './materials.js';
@@ -13,8 +14,9 @@ import { rand, randInt, pick, makeRng, box, mesh, cyl, mat, blobShadow } from '.
 const ROAD_HALF = 4.5;
 const SIDEWALK_IN = 4.5;
 const SIDEWALK_OUT = 6.7;
-const MAIN_LEN = 250;
-const CROSS_LEN = 250;
+const MAIN_LEN = 300;
+const CROSS_LEN = 300;
+const MAP_HALF = 150;
 
 function surfaceMaterial(base, rx, ry, color) {
   const m = base.clone();
@@ -43,11 +45,26 @@ export class World {
     this.idleSpots = [];
     this.banditSpots = [];
     this.pickupSpots = [];
-    this.bounds = { min: -118, max: 118 };
+    this.bounds = { min: -MAP_HALF, max: MAP_HALF };
+
+    // Сетка дорог: три вертикали и три горизонтали. Всё, что ездит и ходит,
+    // опирается на этот граф (трафик, полиция, маршруты NPC).
+    this.roadGrid = {
+      verticals: [-105, 0, 105],
+      horizontals: [-125, 0, 125],
+      half: ROAD_HALF,
+      lane: 2.3,
+      zMin: -MAP_HALF,
+      zMax: MAP_HALF,
+      xMin: -MAP_HALF,
+      xMax: MAP_HALF,
+      walkOut: SIDEWALK_OUT,
+    };
 
     this.buildSky();
     this.buildGround();
     this.buildRoads();
+    this.buildTrafficLoops();
     this.buildTown();
     this.buildCountryside();
     this.buildStreetDetails();
@@ -161,85 +178,135 @@ export class World {
 
   /* ---------------------------------------------------------------- roads */
 
+  /** Кольцевые трафик-маршруты вокруг кварталов (правая полоса). */
+  buildTrafficLoops() {
+    const g = this.roadGrid;
+    const lane = 1.75;
+    const loops = [];
+    for (let i = 0; i < g.verticals.length - 1; i++) {
+      for (let j = 0; j < g.horizontals.length - 1; j++) {
+        const x1 = g.verticals[i], x2 = g.verticals[i + 1];
+        const z1 = g.horizontals[j], z2 = g.horizontals[j + 1];
+        loops.push([
+          [x1 + lane, z1 + lane], [x2 - lane, z1 + lane],
+          [x2 - lane, z2 - lane], [x1 + lane, z2 - lane],
+        ]);
+      }
+    }
+    this.trafficLoops = loops;
+    return loops;
+  }
+
   buildRoads() {
+    const grid = this.roadGrid;
     const roadMat = surfaceMaterial(MATS.road, 3, 70, 0xa6a6a6);
     const crossRoadMat = surfaceMaterial(MATS.road, 70, 3, 0xa6a6a6);
     const walkMat = surfaceMaterial(MATS.sidewalk, 2, 70);
     const crossWalkMat = surfaceMaterial(MATS.sidewalk, 70, 2);
     const curbMat = mat('#b9b4a8', { roughness: 0.9 });
-
-    // main road (north-south)
-    const main = box(ROAD_HALF * 2, 0.08, MAIN_LEN, roadMat, { pos: [0, 0.04, 0], cast: false });
-    this.root.add(main);
-    this.ctx.shootables.push(main);
-    // cross road (east-west)
-    const cross = box(CROSS_LEN, 0.08, 8, crossRoadMat, { pos: [0, 0.045, 0], cast: false });
-    this.root.add(cross);
-
-    // sidewalks: 4 long pieces, broken at the intersection
-    const walkW = SIDEWALK_OUT - SIDEWALK_IN;
-    for (const sx of [-1, 1]) {
-      const x = sx * (SIDEWALK_IN + walkW / 2);
-      for (const [z0, z1] of [[-MAIN_LEN / 2, -6.2], [6.2, MAIN_LEN / 2]]) {
-        const len = z1 - z0;
-        const w = box(walkW, 0.12, len, walkMat, { pos: [x, 0.06, (z0 + z1) / 2], cast: false });
-        this.root.add(w);
-        // curb
-        this.root.add(box(0.22, 0.18, len, curbMat, { pos: [sx * (SIDEWALK_IN + 0.02), 0.09, (z0 + z1) / 2], cast: false }));
-      }
-    }
-    for (const sz of [-1, 1]) {
-      const z = sz * 5.1;
-      for (const [x0, x1] of [[-CROSS_LEN / 2, -6.9], [6.9, CROSS_LEN / 2]]) {
-        const len = x1 - x0;
-        const w = box(len, 0.12, walkW, crossWalkMat, { pos: [(x0 + x1) / 2, 0.06, z], cast: false });
-        this.root.add(w);
-        this.root.add(box(len, 0.18, 0.22, curbMat, { pos: [(x0 + x1) / 2, 0.09, sz * (SIDEWALK_IN + 0.02)], cast: false }));
-      }
-    }
-
-    // corner pads
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      this.root.add(box(walkW, 0.12, walkW, walkMat, { pos: [sx * 5.6, 0.06, sz * 5.6], cast: false }));
-    }
-
-    // road markings
     const yellow = mat('#d9ae44', { roughness: 0.8 });
     const white = mat('#e6e1d2', { roughness: 0.8 });
-    for (let z = -120; z <= 120; z += 7.5) {
-      if (Math.abs(z) < 8) continue;
-      this.root.add(box(0.16, 0.03, 3.4, yellow, { pos: [0, 0.095, z], cast: false }));
+    const walkW = SIDEWALK_OUT - SIDEWALK_IN;
+    const gap = SIDEWALK_OUT + 0.2;
+
+    // куски между перекрёстками
+    const pieces = (a, b, gaps) => {
+      const out = [];
+      let cur = a;
+      const sorted = gaps.slice().sort((p, q) => p[0] - q[0]);
+      for (const [g0, g1] of sorted) {
+        if (g1 <= cur || g0 >= b) continue;
+        if (g0 > cur) out.push([cur, Math.min(g0, b)]);
+        cur = Math.max(cur, g1);
+      }
+      if (cur < b) out.push([cur, b]);
+      return out;
+    };
+
+    const vGaps = grid.horizontals.map((z) => [z - gap, z + gap]);
+    const hGaps = grid.verticals.map((x) => [x - gap, x + gap]);
+
+    // ---- вертикальные улицы
+    for (const x of grid.verticals) {
+      const road = box(ROAD_HALF * 2, 0.08, grid.zMax - grid.zMin, roadMat, {
+        pos: [x, 0.04, 0], cast: false,
+      });
+      this.root.add(road);
+      this.ctx.shootables.push(road);
+
+      for (const sx of [-1, 1]) {
+        const wx = x + sx * (SIDEWALK_IN + walkW / 2);
+        for (const [z0, z1] of pieces(grid.zMin, grid.zMax, vGaps)) {
+          this.root.add(box(walkW, 0.12, z1 - z0, walkMat, { pos: [wx, 0.06, (z0 + z1) / 2], cast: false }));
+          this.root.add(box(0.22, 0.18, z1 - z0, curbMat, { pos: [x + sx * (SIDEWALK_IN + 0.02), 0.09, (z0 + z1) / 2], cast: false }));
+        }
+      }
+      // разметка
+      for (let z = grid.zMin + 3; z <= grid.zMax - 3; z += 7.5) {
+        if (grid.horizontals.some((hz) => Math.abs(z - hz) < 8)) continue;
+        this.root.add(box(0.16, 0.03, 3.4, yellow, { pos: [x, 0.095, z], cast: false }));
+      }
+      for (const sx of [-1, 1]) {
+        for (const [z0, z1] of pieces(grid.zMin + 2, grid.zMax - 2, vGaps)) {
+          this.root.add(box(0.12, 0.03, z1 - z0, white, { pos: [x + sx * 4.15, 0.095, (z0 + z1) / 2], cast: false }));
+        }
+      }
+      this.minimapRoads.push({ x, z: 0, w: 9, d: grid.zMax - grid.zMin });
     }
-    for (const sx of [-1, 1]) {
-      for (const [z0, z1] of [[-124, -7], [7, 124]]) {
-        this.root.add(box(0.12, 0.03, z1 - z0, white, { pos: [sx * 4.15, 0.095, (z0 + z1) / 2], cast: false }));
+
+    // ---- горизонтальные улицы
+    for (const z of grid.horizontals) {
+      const road = box(grid.xMax - grid.xMin, 0.08, 8, crossRoadMat, { pos: [0, 0.046, z], cast: false });
+      this.root.add(road);
+
+      for (const sz of [-1, 1]) {
+        const wz = z + sz * (SIDEWALK_IN + walkW / 2);
+        for (const [x0, x1] of pieces(grid.xMin, grid.xMax, hGaps)) {
+          this.root.add(box(x1 - x0, 0.12, walkW, crossWalkMat, { pos: [(x0 + x1) / 2, 0.06, wz], cast: false }));
+          this.root.add(box(x1 - x0, 0.18, 0.22, curbMat, { pos: [(x0 + x1) / 2, 0.09, z + sz * (SIDEWALK_IN + 0.02)], cast: false }));
+        }
+      }
+      for (let x = grid.xMin + 3; x <= grid.xMax - 3; x += 7.5) {
+        if (grid.verticals.some((vx) => Math.abs(x - vx) < 8)) continue;
+        this.root.add(box(3.2, 0.03, 0.14, white, { pos: [x, 0.096, z], cast: false }));
+      }
+      for (const sz of [-1, 1]) {
+        for (const [x0, x1] of pieces(grid.xMin + 2, grid.xMax - 2, hGaps)) {
+          this.root.add(box(x1 - x0, 0.03, 0.12, white, { pos: [(x0 + x1) / 2, 0.096, z + sz * 3.35], cast: false }));
+        }
+      }
+      this.minimapRoads.push({ x: 0, z, w: grid.xMax - grid.xMin, d: 8 });
+    }
+
+    // ---- угловые площадки на перекрёстках
+    for (const x of grid.verticals) {
+      for (const z of grid.horizontals) {
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          this.root.add(box(walkW, 0.12, walkW, walkMat, { pos: [x + sx * 5.6, 0.06, z + sz * 5.6], cast: false }));
+        }
       }
     }
-    for (let x = -120; x <= 120; x += 7.5) {
-      if (Math.abs(x) < 8) continue;
-      this.root.add(box(3.2, 0.03, 0.14, white, { pos: [x, 0.095, 0], cast: false }));
-    }
-    // crosswalks
+
+    // ---- зебры и стоп-линии на центральном перекрёстке
     for (const sz of [-1, 1]) {
       for (let i = 0; i < 7; i++) {
         this.root.add(box(0.62, 0.03, 2.6, white, { pos: [-3.9 + i * 1.3, 0.098, sz * 5.2], cast: false }));
       }
+      this.root.add(box(8.4, 0.03, 0.3, white, { pos: [0, 0.097, sz * 7.4], cast: false }));
     }
     for (const sx of [-1, 1]) {
       for (let i = 0; i < 6; i++) {
         this.root.add(box(2.6, 0.03, 0.62, white, { pos: [sx * 5.6, 0.098, -3.4 + i * 1.36], cast: false }));
       }
-      // stop line
-      this.root.add(box(8.4, 0.03, 0.3, white, { pos: [0, 0.097, sx * 7.4], cast: false }));
+      this.root.add(box(0.3, 0.03, 8.4, white, { pos: [sx * 7.4, 0.097, 0], cast: false }));
     }
 
-    this.minimapRoads.push({ x: 0, z: 0, w: 9, d: 250 }, { x: 0, z: 0, w: 250, d: 8 });
-
-    // driveways into the gas station / parking lots
+    // ---- подъездные площадки у магазинов
     const drive = surfaceMaterial(MATS.concrete, 4, 6);
     this.root.add(box(9, 0.1, 6.5, drive, { pos: [8.4, 0.05, 20], cast: false }));
     this.root.add(box(9, 0.1, 7.0, drive, { pos: [-8.4, 0.05, -18], cast: false }));
     this.root.add(box(8, 0.1, 5.0, drive, { pos: [9, 0.05, -18], cast: false }));
+    this.root.add(box(10, 0.1, 6.0, drive, { pos: [-8.8, 0.05, -57], cast: false }));
   }
 
   /* ----------------------------------------------------------------- town */
@@ -297,6 +364,51 @@ export class World {
     // barn + farm
     buildBarn(ctx, { x: 42, z: -62, rotY: 0.25 });
 
+    // оружейный магазин на главной (левая сторона, южнее перекрёстка)
+    buildGunShop(ctx, { x: -16.5, z: -57, rotY: Math.PI / 2 });
+    // полицейский участок у перекрёстка, западнее главной
+    buildPoliceStation(ctx, { x: -32, z: 14, rotY: Math.PI });
+
+    // дома на новых улицах — северная и южная объездные
+    const beltHouses = [
+      { x: -62, z: -134, rotY: 0, seed: 301, stories: 1 },
+      { x: -32, z: -134, rotY: 0, seed: 302, stories: 2 },
+      { x: 30, z: -134, rotY: 0, seed: 303, stories: 1 },
+      { x: 62, z: -134, rotY: 0, seed: 304, stories: 2 },
+      { x: -46, z: -115, rotY: Math.PI, seed: 305, stories: 1 },
+      { x: 46, z: -115, rotY: Math.PI, seed: 306, stories: 1 },
+      { x: -58, z: 134, rotY: Math.PI, seed: 307, stories: 2 },
+      { x: -24, z: 134, rotY: Math.PI, seed: 308, stories: 1 },
+      { x: 36, z: 134, rotY: Math.PI, seed: 309, stories: 1 },
+      { x: 66, z: 134, rotY: Math.PI, seed: 310, stories: 2 },
+      { x: -40, z: 116, rotY: 0, seed: 311, stories: 1 },
+      { x: 30, z: 116, rotY: 0, seed: 312, stories: 1 },
+      { x: 94, z: -60, rotY: Math.PI / 2, seed: 313, stories: 2 },
+      { x: 116, z: 40, rotY: -Math.PI / 2, seed: 314, stories: 1 },
+      { x: -116, z: -40, rotY: Math.PI / 2, seed: 315, stories: 2 },
+      { x: -116, z: 30, rotY: Math.PI / 2, seed: 316, stories: 1 },
+    ];
+    for (const h of beltHouses) {
+      buildHouse(ctx, {
+        x: h.x, z: h.z, rotY: h.rotY,
+        w: rng.range(7.4, 9.4), d: rng.range(7.0, 8.4),
+        stories: h.stories, seed: h.seed,
+      });
+    }
+
+    // промышленная зона у восточной объездной
+    buildWarehouse(ctx, { x: 86, z: -34, rotY: -Math.PI / 2, w: 20, d: 14, h: 6.4, color: '#8d9296' });
+    buildWarehouse(ctx, { x: 86, z: -62, rotY: -Math.PI / 2, w: 16, d: 12, h: 5.4, color: '#9a8f86' });
+    buildWarehouse(ctx, { x: 86, z: 58, rotY: -Math.PI / 2, w: 22, d: 15, h: 6.8, color: '#7f8a90' });
+
+    // пруд на юго-западе
+    buildPond(ctx, -78, 96, 26);
+
+    // почтовые ящики у домов на главной
+    for (const [mx, mz, mr] of [[-9.8, -70, 0], [-9.8, -96, 0], [9.8, -70, Math.PI], [9.8, 48, Math.PI], [-9.8, 72, 0], [9.8, 102, Math.PI]]) {
+      this.root.add(buildMailbox(ctx, mx, mz, mr));
+    }
+
     // billboards
     buildBillboard(ctx, -26, 70, Math.PI / 2, 'ЯРМАРКА ОКРУГА МЭЙСОН', 'СУББОТА · 9:00 · ГЛАВНАЯ УЛИЦА');
     buildBillboard(ctx, 26, -88, -Math.PI / 2, 'СВЕЖАЯ КУКУРУЗА', 'ФЕРМА ДОЙЛА · 2 МИЛИ');
@@ -336,6 +448,10 @@ export class World {
       { x: -9.6, z: -14, rotY: Math.PI / 2, type: 'pickup', color: '#5b6b70' },
       { x: 15.2, z: 14.5, rotY: -Math.PI / 2, type: 'sedan', color: '#c2b39a' },
       { x: 11.5, z: -22, rotY: 0, type: 'van', color: '#7d8570' },
+      { x: 86, z: -26, rotY: Math.PI / 2, type: 'van', color: '#8a8f7a' },
+      { x: 86, z: 16, rotY: -Math.PI / 2, type: 'pickup', color: '#5a6a72' },
+      { x: -30, z: 22, rotY: 0, type: 'sedan', color: '#2f3d4a' },
+      { x: 3.3, z: 88, rotY: 0, type: 'sedan', color: '#7a4a35' },
     ];
   }
 
@@ -402,10 +518,11 @@ export class World {
       }
       return false;
     };
+    const R = MAP_HALF - 8;
     let guard = 0;
-    while (treeSpots.length < 78 && guard++ < 4000) {
-      const x = rng.range(-112, 112);
-      const z = rng.range(-112, 112);
+    while (treeSpots.length < 150 && guard++ < 9000) {
+      const x = rng.range(-R, R);
+      const z = rng.range(-R, R);
       if (avoid(x, z)) continue;
       // keep the town core sparse
       if (Math.abs(x) < 26 && Math.abs(z) < 60 && rng.chance(0.75)) continue;
@@ -417,15 +534,14 @@ export class World {
       const t = makeTree(rng, kind, rng.range(0.8, 1.45));
       t.position.set(x, 0, z);
       this.root.add(t);
-      addCollider(this.ctx, x, z, 0.85, 0.85, 3.2, 0, 0, 0, 0, 'tree');
       blocker(this.ctx, t, 0.9, 2.8, 0.9, 0, 1.4, 0);
       this.root.add(blobShadow(kind === 'pine' ? 1.5 : 1.8, 0.2).translateX(x).translateZ(z));
     }
 
     // rocks and bushes in the outskirts
-    for (let i = 0; i < 34; i++) {
-      const x = rng.range(-112, 112);
-      const z = rng.range(-112, 112);
+    for (let i = 0; i < 60; i++) {
+      const x = rng.range(-R, R);
+      const z = rng.range(-R, R);
       if (Math.abs(x) < 9 || Math.abs(z) < 9) continue;
       if (rng.chance(0.5)) {
         const r = makeRock(rng, rng.range(0.7, 1.6));
@@ -454,7 +570,8 @@ export class World {
 
     // boundary colliders (invisible walls)
     const B = this.bounds.max;
-    for (const [x, z, w, d] of [[0, B, 240, 2], [0, -B, 240, 2], [B, 0, 2, 240], [-B, 0, 2, 240]]) {
+    const BL = MAP_HALF * 2 + 4;
+    for (const [x, z, w, d] of [[0, B, BL, 2], [0, -B, BL, 2], [B, 0, 2, BL], [-B, 0, 2, BL]]) {
       this.ctx.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, minY: -2, maxY: 30, kind: 'bounds' });
     }
   }
@@ -709,8 +826,100 @@ export class World {
 
   /* -------------------------------------------------------------- finalize */
 
+  /** Коллайдеры для мелких пропсов (лавки, урны, бочки, ящики, деревья…). */
+  collectPropColliders() {
+    const tmp = new THREE.Box3();
+    const found = [];
+    this.root.traverse((o) => {
+      if (!o.userData?.solid) return;
+      if (o.parent?.userData?.solid) return;
+      found.push(o);
+    });
+    for (const o of found) {
+      const solid = o.userData.solid;
+      o.updateWorldMatrix(true, true);
+      tmp.setFromObject(o);
+      if (!Number.isFinite(tmp.min.x)) continue;
+      const cx = (tmp.min.x + tmp.max.x) / 2;
+      const cz = (tmp.min.z + tmp.max.z) / 2;
+      if (solid.circle) {
+        const r = Math.max(0.16, solid.r);
+        this.ctx.colliders.push({
+          shape: 'circle', x: cx, z: cz, r,
+          minX: cx - r, maxX: cx + r, minZ: cz - r, maxZ: cz + r,
+          minY: 0, maxY: Math.max(0.5, solid.h ?? 1), kind: 'prop',
+        });
+      } else {
+        const pad = 0.04;
+        this.ctx.colliders.push({
+          minX: tmp.min.x - pad, maxX: tmp.max.x + pad,
+          minZ: tmp.min.z - pad, maxZ: tmp.max.z + pad,
+          minY: 0, maxY: Math.max(0.5, solid.h ?? tmp.max.y), kind: 'prop',
+        });
+      }
+    }
+  }
+
+  /** Разрушаемые объекты: HP, коллайдеры, попадание пуль. */
+  collectDestructibles() {
+    const entries = [];
+    const hasFlaggedAncestor = (o) => {
+      let p = o.parent;
+      while (p && p !== this.root) {
+        if (p.userData?.destructible) return true;
+        p = p.parent;
+      }
+      return false;
+    };
+    this.root.traverse((o) => {
+      if (!o.userData?.destructible) return;
+      if (hasFlaggedAncestor(o)) return;
+      o.updateWorldMatrix(true, true);
+      const b3 = new THREE.Box3().setFromObject(o);
+      if (!Number.isFinite(b3.min.x)) return;
+      entries.push({
+        info: o.userData.destructible,
+        obj: o,
+        box: b3,
+        hp: o.userData.destructible.hp,
+        maxHp: o.userData.destructible.hp,
+        broken: false,
+        colliders: [],
+      });
+    });
+    for (const e of entries) {
+      e.obj.traverse((m) => {
+        if (m.isMesh) {
+          m.userData.weak = e;
+          this.ctx.shootables.push(m);
+        }
+      });
+    }
+    // связываем коллайдеры с объектами по центру и размеру
+    for (const e of entries) {
+      const b = e.box;
+      const cw = b.max.x - b.min.x;
+      const cd = b.max.z - b.min.z;
+      for (const c of this.ctx.colliders) {
+        if (c.kind === 'bounds' || c.kind === 'house' || c.kind === 'store' || c.kind === 'diner') continue;
+        const ccx = c.shape === 'circle' ? c.x : (c.minX + c.maxX) / 2;
+        const ccz = c.shape === 'circle' ? c.z : (c.minZ + c.maxZ) / 2;
+        if (ccx < b.min.x - 0.6 || ccx > b.max.x + 0.6) continue;
+        if (ccz < b.min.z - 0.6 || ccz > b.max.z + 0.6) continue;
+        if (c.maxY > b.max.y + 0.7) continue;
+        if (c.maxX - c.minX > cw + 1.5 || c.maxZ - c.minZ > cd + 1.5) continue;
+        c.weak = e;
+        e.colliders.push(c);
+      }
+    }
+    this.destructibles = entries;
+    return entries;
+  }
+
   finalize() {
     this.root.updateMatrixWorld(true);
+    this.collectPropColliders();
+    this.collectDestructibles();
     // collect colliders / shootables / minimap from ctx
     this.colliders = this.ctx.colliders;
     this.shootables = this.ctx.shootables;
@@ -730,6 +939,11 @@ export class World {
       { type: 'ammo', x: 13.2, z: -21.6 },
       { type: 'cash', x: -6.4, z: -35.5 },
       { type: 'cash', x: 6.4, z: 30.5 },
+      { type: 'medkit', x: -8.2, z: -57.6 },
+      { type: 'ammo', x: -31.5, z: 22.5 },
+      { type: 'cash', x: 86.5, z: -44 },
+      { type: 'ammo', x: 5.4, z: 120 },
+      { type: 'medkit', x: -74, z: 88 },
     ];
 
     this.idleSpots = [
@@ -739,6 +953,11 @@ export class World {
       { x: 7.6, z: 34.4, rotY: -Math.PI / 2 },
       { x: -36, z: -25, rotY: 0 },
       { x: -32, z: -34, rotY: 0 },
+      { x: 7.4, z: -60, rotY: -Math.PI / 2 },
+      { x: -8.4, z: -55, rotY: Math.PI / 2 },
+      { x: -9.8, z: 120, rotY: 0 },
+      { x: 100.6, z: -20, rotY: -Math.PI / 2 },
+      { x: -74, z: 90, rotY: 1.2 },
     ];
 
     this.banditSpots = [
@@ -749,12 +968,23 @@ export class World {
     ];
 
     this.npcRoutes = [
-      { points: [[-5.6, -100], [-5.6, -66], [-5.6, -28], [-5.6, -7], [-5.6, 14], [-5.6, 50], [-5.6, 100]], loop: false },
-      { points: [[5.6, -100], [5.6, -62], [5.6, -26], [5.6, -7], [5.6, 18], [5.6, 54], [5.6, 100]], loop: false },
-      { points: [[-100, -5.2], [-60, -5.2], [-22, -5.2], [-7.6, -5.2], [7.6, -5.2], [26, -5.2], [64, -5.2], [100, -5.2]], loop: false },
-      { points: [[-100, 5.2], [-54, 5.2], [-18, 5.2], [-7.6, 5.2], [7.6, 5.2], [30, 5.2], [68, 5.2], [100, 5.2]], loop: false },
+      { points: [[-5.6, -140], [-5.6, -66], [-5.6, -28], [-5.6, -7], [-5.6, 14], [-5.6, 50], [-5.6, 138]], loop: false },
+      { points: [[5.6, -140], [5.6, -62], [5.6, -26], [5.6, -7], [5.6, 18], [5.6, 54], [5.6, 138]], loop: false },
+      { points: [[-140, -5.2], [-60, -5.2], [-22, -5.2], [-7.6, -5.2], [7.6, -5.2], [26, -5.2], [64, -5.2], [140, -5.2]], loop: false },
+      { points: [[-140, 5.2], [-54, 5.2], [-18, 5.2], [-7.6, 5.2], [7.6, 5.2], [30, 5.2], [68, 5.2], [140, 5.2]], loop: false },
       { points: [[-5.6, -7], [5.6, -7], [5.6, 7], [-5.6, 7]], loop: true },
       { points: [[-5.6, 20], [-5.6, 60], [-5.6, 20], [5.6, 20]], loop: true },
+      // новые улицы: северная и южная объездные, восточная и западная
+      { points: [[-120, -119.4], [-60, -119.4], [-10, -119.4], [40, -119.4], [120, -119.4]], loop: false },
+      { points: [[-120, -130.6], [-50, -130.6], [20, -130.6], [110, -130.6]], loop: false },
+      { points: [[-110, 119.4], [-40, 119.4], [20, 119.4], [110, 119.4]], loop: false },
+      { points: [[-110, 130.6], [-30, 130.6], [50, 130.6], [120, 130.6]], loop: false },
+      { points: [[99.4, -110], [99.4, -50], [99.4, 0], [99.4, 60], [99.4, 110]], loop: false },
+      { points: [[110.6, -100], [110.6, -20], [110.6, 40], [110.6, 110]], loop: false },
+      { points: [[-110.6, -100], [-110.6, -20], [-110.6, 40], [-110.6, 110]], loop: false },
+      { points: [[-99.4, -90], [-99.4, -10], [-99.4, 50], [-99.4, 120]], loop: false },
+      // кольцо вокруг центрального квартала
+      { points: [[-5.6, -14], [-5.6, -7], [5.6, -7], [5.6, 14], [-5.6, 14]], loop: true },
     ];
   }
 
@@ -778,7 +1008,22 @@ export class World {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
+      if (c.disabled) continue;
       if (c.maxY < 0.6) continue;   // бордюры и газоны пули не держат
+      if (c.shape === 'circle') {
+        const dx2 = b.x - a.x, dz2 = b.z - a.z;
+        const dd = dx2 * dx2 + dz2 * dz2;
+        if (dd < 1e-9) continue;
+        let t = ((c.x - a.x) * dx2 + (c.z - a.z) * dz2) / dd;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const px = a.x + dx2 * t - c.x;
+        const pz = a.z + dz2 * t - c.z;
+        const rr = c.r + pad;
+        if (px * px + pz * pz > rr * rr) continue;
+        const y = a.y + (b.y - a.y) * t;
+        if (y < c.minY - pad || y > c.maxY + pad) continue;
+        return true;
+      }
       let t0 = 0, t1 = 1, ok = true;
       // x
       if (Math.abs(dx) < 1e-6) {

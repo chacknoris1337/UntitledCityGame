@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Humanoid } from './character.js';
-import { Weapon, WEAPON_DEFS } from '../weapons/weapons.js';
+import { Weapon, WEAPON_DEFS, WEAPON_ORDER } from '../weapons/weapons.js';
 import { clamp, damp, dampAngle, rand, resolveCircle, angleLerp } from '../core/utils.js';
 
 /** Центр экрана для стрельбы по перекрестию. */
@@ -56,8 +56,11 @@ export class Player {
     this.footTimer = 0;
     this.stepCount = 0;
 
-    this.weapons = [new Weapon('baton'), new Weapon('revolver'), new Weapon('shotgun')];
+    this.weapons = WEAPON_ORDER.map((id) => new Weapon(id));
+    this.owned = { baton: true, knife: true, revolver: true, shotgun: true };
+    for (const w of this.weapons) if (!this.owned[w.id]) w.group.visible = false;
     this.current = 0;
+    this.knifeOut = false;
     this.rig.attachWeapon(this.weapons[0]);
     this.weapons[0].group.visible = true;
     this.meleeTimer = -1;
@@ -80,9 +83,35 @@ export class Player {
     return this.money;
   }
 
+  owns(id) { return !!this.owned[id]; }
+
+  giveWeapon(id, ammo = 0, reserve = 0) {
+    if (!WEAPON_DEFS[id]) return false;
+    const first = !this.owned[id];
+    this.owned[id] = true;
+    const w = this.weapons.find((x) => x.id === id);
+    if (!w) return false;
+    if (ammo) w.ammo = Math.min(w.magSize, w.ammo + ammo);
+    if (reserve) w.reserve += reserve;
+    if (first && w.magSize && w.ammo === 0) w.ammo = w.magSize;
+    this.game.hud.updateWeapon();
+    return first;
+  }
+
   setWeapon(index, silent = false) {
     if (index === this.current || index < 0 || index > this.weapons.length - 1) return;
     if (this.vehicle) return;
+    const target = this.weapons[index];
+    if (!this.owned[target.id]) {
+      this.game.audio.deny();
+      this.game.hud.toast(`${target.def.name} — нет в инвентаре. Купите в оружейном.`, 'bad');
+      return;
+    }
+    if (target.id === 'knife' && this.knifeOut) {
+      this.game.audio.deny();
+      this.game.hud.toast('Нож метнут — подберите его (E)', 'bad');
+      return;
+    }
     const old = this.weapon;
     old.group.visible = false;
     this.current = index;
@@ -97,7 +126,45 @@ export class Player {
 
   nextWeapon(dir = 1) {
     const n = this.weapons.length;
-    this.setWeapon((this.current + dir + n) % n);
+    for (let i = 1; i <= n; i++) {
+      const idx = (this.current + dir * i + n * 2) % n;
+      const w = this.weapons[idx];
+      if (this.owned[w.id] && !(w.id === 'knife' && this.knifeOut)) {
+        this.setWeapon(idx);
+        return;
+      }
+    }
+  }
+
+  setKnifeOut(out) {
+    this.knifeOut = out;
+    const knife = this.weapons.find((w) => w.id === 'knife');
+    if (!knife) return;
+    if (out) {
+      knife.group.visible = false;
+      // если нож был в руках — переключаемся на что-то доступное
+      if (this.weapon === knife) this.nextWeapon(1);
+    } else {
+      this.owned.knife = true;
+      if (this.weapon === knife) knife.group.visible = true;
+    }
+  }
+
+  /** Метание ножа: снаряд летит к точке прицела. */
+  throwKnife(cam) {
+    const knife = this.weapons.find((w) => w.id === 'knife');
+    if (!knife || !this.owned.knife || this.knifeOut || this.dead || this.vehicle) return false;
+    if (this.weapon !== knife) return false;
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    const from = new THREE.Vector3();
+    knife.worldMuzzle(from);
+    this.setKnifeOut(true);
+    this.game.projectiles.throwKnife(from, dir, knife.def);
+    this.game.audio.swing();
+    this.recoil = 0.3;
+    this.meleeTimer = -1;
+    return true;
   }
 
   reload() {
@@ -304,6 +371,7 @@ export class Player {
     // ---- shooting input
     if (input.isDown('MouseLeft')) this.tryFire(cam);
     if (input.wasPressed('KeyR')) this.reload();
+    if (input.wasPressed('KeyF')) this.throwKnife(cam);
   }
 
   updateInVehicle(dt, input, cam) {
@@ -451,10 +519,15 @@ export class Player {
             this.game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0), 'metal');
             if (Math.random() < 0.35) veh.health -= 3;
           } else {
+            const weak = findWeak(h.object);
             const kind = h.object === this.world.groundMesh ? 'dirt' : 'wall';
-            this.game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0), kind);
-            if (Math.random() < 0.7) this.game.effects.spawnDecal(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0));
-            this.game.audio.impact();
+            if (weak) {
+              this.game.destruction.hit(weak, w.def.damage, h.point, shotDir);
+            } else {
+              this.game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0), kind);
+              if (Math.random() < 0.7) this.game.effects.spawnDecal(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0));
+              this.game.audio.impact();
+            }
           }
         }
       }
@@ -487,7 +560,10 @@ export class Player {
       hitAny = true;
       this.game.hud.hitmarker(false);
     }
-    if (hitAny) {
+    // ближний бой ломает заборы, ящики, лавки
+    const heavy = w.id === 'axe' ? 2.2 : w.id === 'baton' ? 1.2 : 0.7;
+    const broke = this.game.destruction?.meleeSweep(this.position, this.yaw, range, w.def.damage * heavy);
+    if (hitAny || broke) {
       this.game.audio.meleeHit();
       this.game.effects.addShake(0.3);
     } else {
@@ -529,6 +605,15 @@ function findUser(obj, key) {
   let o = obj;
   while (o) {
     if (o.userData && o.userData[key] !== undefined) return o.userData[key];
+    o = o.parent;
+  }
+  return null;
+}
+
+function findWeak(obj) {
+  let o = obj;
+  while (o) {
+    if (o.userData && o.userData.weak) return o.userData.weak;
     o = o.parent;
   }
   return null;
