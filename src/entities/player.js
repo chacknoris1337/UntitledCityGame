@@ -3,6 +3,9 @@ import { Humanoid } from './character.js';
 import { Weapon, WEAPON_DEFS } from '../weapons/weapons.js';
 import { clamp, damp, dampAngle, rand, resolveCircle, angleLerp } from '../core/utils.js';
 
+/** Центр экрана для стрельбы по перекрестию. */
+const SCREEN_CENTER = new THREE.Vector2(0, 0);
+
 export class Player {
   constructor(game) {
     this.game = game;
@@ -10,12 +13,14 @@ export class Player {
     this.rig = new Humanoid({
       seed: 77,
       skin: '#c08b5c',
-      shirt: '#3f5348',
-      pants: '#3d4a5c',
-      shoes: '#2a241d',
-      hat: 'cowboy',
-      hatColor: '#4a3a2c',
-      hair: '#2b2119',
+      shirt: '#e8b71c',     // жёлтая майка
+      jacket: '#a8231f',    // красная куртка
+      tee: '#e8b71c',
+      pants: '#1d1f24',     // чёрные брюки
+      shoes: '#111214',     // чёрные туфли
+      hat: 'none',
+      shades: true,
+      hair: '#1a1512',
       longSleeves: true,
       scale: 1.0,
     });
@@ -312,8 +317,10 @@ export class Player {
     this.root.position.copy(this.position);
     this.root.visible = false;
 
-    if (input.wasPressed('KeyE')) {
+    // E в кадре входа всё ещё «зажата» — иначе игрок выходит из машины мгновенно
+    if (input.wasPressed('KeyE') && (this.game.interactCooldown ?? 0) <= 0) {
       this.game.exitVehicle();
+      this.game.interactCooldown = 0.45;
     }
   }
 
@@ -377,23 +384,52 @@ export class Player {
     const muzzle = new THREE.Vector3();
     w.worldMuzzle(muzzle);
 
-    const baseDir = cam.forward(new THREE.Vector3());
+    const camera = this.game.camera;
     const targets = this.game.getShotTargets();
+    const range = w.def.range ?? 90;
     let anyHit = false;
 
+    // Прицеливаемся ИМЕННО лучом перекрестия: камера висит сзади и выше,
+    // поэтому cam.forward() уводит пули выше/в сторону от центра экрана.
+    const aimRay = (this._aimRay ??= new THREE.Raycaster());
+    aimRay.camera = camera;
+    aimRay.near = 0.05;
+    aimRay.far = range;
+    aimRay.setFromCamera(SCREEN_CENTER, camera);
+
+    const camRay = (this._camRay ??= new THREE.Raycaster());
+    camRay.camera = camera;
+    const shotRay = (this._shotRay ??= new THREE.Raycaster());
+    shotRay.camera = camera;
+
     for (let p = 0; p < (w.def.pellets ?? 1); p++) {
-      const dir = baseDir.clone();
+      const dir = aimRay.ray.direction.clone();
       const spread = w.def.spread ?? 0.004;
       dir.x += rand(-spread, spread);
       dir.y += rand(-spread, spread);
       dir.z += rand(-spread, spread);
       dir.normalize();
 
-      const origin = this.game.camera.position.clone();
-      const ray = new THREE.Raycaster(origin, dir, 0.35, w.def.range ?? 90);
-      ray.camera = this.game.camera;
-      const hits = ray.intersectObjects(targets, true);
-      let end = origin.clone().addScaledVector(dir, w.def.range ?? 90);
+      // 1. куда смотрит перекрестие
+      camRay.set(camera.position.clone(), dir);
+      camRay.near = 0.05;
+      camRay.far = range;
+      const aimHits = camRay.intersectObjects(targets, true);
+      const aimPoint = aimHits.length
+        ? aimHits[0].point.clone()
+        : camera.position.clone().addScaledVector(dir, range);
+
+      // 2. стреляем от дула к точке прицела, чтобы стены между игроком и целью работали
+      const shotDir = aimPoint.clone().sub(muzzle);
+      const shotLen = shotDir.length();
+      if (shotLen < 0.01) continue;
+      shotDir.divideScalar(shotLen);
+      shotRay.set(muzzle.clone(), shotDir);
+      shotRay.near = 0.05;
+      shotRay.far = shotLen + 0.8;
+      const hits = shotRay.intersectObjects(targets, true);
+
+      let end = aimPoint.clone();
       if (hits.length) {
         const h = hits[0];
         end = h.point.clone();
@@ -403,8 +439,8 @@ export class Player {
           const dist = h.distance;
           let dmg = w.def.damage;
           if (w.id === 'shotgun') dmg *= clamp(1 - dist / 55, 0.35, 1);
-          const killed = npc.takeDamage(dmg, dir, head, this);
-          this.game.effects.bloodBurst(h.point, dir, head ? 14 : 8);
+          const killed = npc.takeDamage(dmg, shotDir, head, this);
+          this.game.effects.bloodBurst(h.point, shotDir, head ? 14 : 8);
           this.game.hud.hitmarker(killed);
           this.game.hud.hitSound(head);
           if (head) this.game.hud.toast('В голову!', 'good');

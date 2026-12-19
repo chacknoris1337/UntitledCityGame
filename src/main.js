@@ -500,6 +500,7 @@ class Game {
     if (this.player.vehicle) {
       this.player.exitVehicle();
       this.cameraCtrl.first = true;
+      this.interactCooldown = 0.45;
       return;
     }
     if (this.nearCar) {

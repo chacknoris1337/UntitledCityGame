@@ -21,6 +21,10 @@ export class HUD {
       hpnum: document.getElementById('hpnum'),
       staminafill: document.getElementById('staminafill'),
       weapons: document.getElementById('weapons'),
+      ammo: document.getElementById('ammo'),
+      ammoName: document.getElementById('ammoName'),
+      ammoMag: document.getElementById('ammoMag'),
+      ammoRes: document.getElementById('ammoRes'),
       prompt: document.getElementById('prompt'),
       toasts: document.getElementById('toast-wrap'),
       vignette: document.getElementById('vignette'),
@@ -144,6 +148,23 @@ export class HUD {
         s.ammo.textContent = text;
         const dry = !weapon.isMelee && weapon.ammo === 0 && weapon.reloading <= 0;
         s.ammo.classList.toggle('dry', dry);
+      }
+    }
+
+    // крупный счётчик патронов под перекрестием
+    const gun = p.weapon;
+    if (this.el.ammo) {
+      const showAmmo = !p.dead && !p.vehicle && !gun.isMelee;
+      this.el.ammo.classList.toggle('show', showAmmo);
+      if (showAmmo) {
+        const mag = String(gun.ammo);
+        const res = String(gun.reserve);
+        const name = SLOT_DATA.find((d) => d.weapon === gun.id)?.name ?? '';
+        if (this.el.ammoMag.textContent !== mag) this.el.ammoMag.textContent = mag;
+        if (this.el.ammoRes.textContent !== res) this.el.ammoRes.textContent = res;
+        if (this.el.ammoName.textContent !== name) this.el.ammoName.textContent = name;
+        this.el.ammo.classList.toggle('dry', gun.ammo === 0 && gun.reloading <= 0);
+        this.el.ammo.classList.toggle('reloading', gun.reloading > 0);
       }
     }
 

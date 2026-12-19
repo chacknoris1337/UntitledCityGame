@@ -769,6 +769,53 @@ export class World {
     this.sun.target.updateMatrixWorld();
   }
 
+  /**
+   * Проверка линии видимости по коллайдерам (стены, заборы, дома).
+   * Дешевле, чем рейкаст по мешам: используется бандитами перед выстрелом.
+   */
+  segmentBlocked(a, b, pad = 0.1) {
+    const colliders = this.colliders ?? [];
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (c.maxY < 0.6) continue;   // бордюры и газоны пули не держат
+      let t0 = 0, t1 = 1, ok = true;
+      // x
+      if (Math.abs(dx) < 1e-6) {
+        if (a.x < c.minX - pad || a.x > c.maxX + pad) ok = false;
+      } else {
+        let ta = (c.minX - pad - a.x) / dx, tb = (c.maxX + pad - a.x) / dx;
+        if (ta > tb) { const t = ta; ta = tb; tb = t; }
+        t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+        if (t0 > t1) ok = false;
+      }
+      // y
+      if (ok) {
+        if (Math.abs(dy) < 1e-6) {
+          if (a.y < c.minY - pad || a.y > c.maxY + pad) ok = false;
+        } else {
+          let ta = (c.minY - pad - a.y) / dy, tb = (c.maxY + pad - a.y) / dy;
+          if (ta > tb) { const t = ta; ta = tb; tb = t; }
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+          if (t0 > t1) ok = false;
+        }
+      }
+      // z
+      if (ok) {
+        if (Math.abs(dz) < 1e-6) {
+          if (a.z < c.minZ - pad || a.z > c.maxZ + pad) ok = false;
+        } else {
+          let ta = (c.minZ - pad - a.z) / dz, tb = (c.maxZ + pad - a.z) / dz;
+          if (ta > tb) { const t = ta; ta = tb; tb = t; }
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+          if (t0 > t1) ok = false;
+        }
+      }
+      if (ok && t1 > 0.02 && t0 < 0.98) return true;
+    }
+    return false;
+  }
+
   cameraBlockers() {
     return this.blockers;
   }

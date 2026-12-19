@@ -1045,6 +1045,9 @@ export function buildScrapyard(ctx, o) {
   g.add(box(1.0, 0.9, 1.0, MATS.wood, { pos: [3.2, 1.35, 5.9], rot: [0, 0.3, 0] }));
   addCollider(ctx, -16.5, 0, 0.4, 29, 2.5, 0, x, z, rotY, 'scrapfence');
   addCollider(ctx, 0, -14.5, 33, 0.4, 2.5, 0, x, z, rotY, 'scrapfence');
+  // забор должен останавливать пули, а не только ноги
+  blocker(ctx, g, 0.42, 2.5, 29, -16.5, 1.25, 0);
+  blocker(ctx, g, 33, 2.5, 0.42, 0, 1.25, -14.5);
   addMinimap(ctx, 0, 0, 33, 29, '#7a6b4f', x, z, rotY);
   return g;
 }
