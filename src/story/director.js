@@ -276,7 +276,7 @@ export class Director {
     this.phase = 'done';
     const game = this.game;
     this.clearActors();
-    game.hud.missionBanner('КОНЕЦ', 'HOLLOW CREEK', 8);
+    game.hud.missionBanner('КОНЕЦ', 'DANNY OMEN', 8);
     game.hud.say('Дэнни «Кэш»', 'Город снова просто город. Письма ждут.', 7);
     game.hud.toast('Сюжет пройден. Свободная прогулка.', 'good');
   }
