@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hollow Creek — тихий пригород</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <div id="hud" class="hidden">
+        <div class="hud-tl">
+          <div id="money" class="money">$0</div>
+          <div id="wanted" class="wanted"></div>
+          <div id="district" class="district">HOLLOW CREEK · ОКРУГ МЭЙСОН</div>
+        </div>
+
+        <div class="hud-tr">
+          <div class="minimap-wrap">
+            <canvas id="minimap" width="240" height="240"></canvas>
+            <div class="minimap-n">N</div>
+            <div id="clock" class="clock">16:20</div>
+          </div>
+        </div>
+
+        <div id="objective" class="objective"></div>
+
+        <div id="crosshair" class="crosshair">
+          <span class="ch ch-t"></span><span class="ch ch-b"></span>
+          <span class="ch ch-l"></span><span class="ch ch-r"></span>
+          <span class="ch-dot"></span>
+        </div>
+        <div id="hitmarker" class="hitmarker">
+          <i></i><i></i><i></i><i></i>
+        </div>
+
+        <div class="hud-bl">
+          <div class="hp-block">
+            <div class="hp-label">ЗДОРОВЬЕ</div>
+            <div class="hp-bar"><div id="hpfill" class="hp-fill"></div></div>
+            <div id="hpnum" class="hp-num">100</div>
+          </div>
+          <div id="stamina" class="stamina"><div id="staminafill"></div></div>
+        </div>
+
+        <div id="weapons" class="weapons"></div>
+
+        <div id="prompt" class="prompt"></div>
+        <div id="toast-wrap" class="toast-wrap"></div>
+        <div id="vignette" class="vignette"></div>
+        <div id="damage-dir" class="damage-dir"></div>
+      </div>
+
+      <div id="menu" class="overlay">
+        <div class="menu-card">
+          <div class="brand">
+            <div class="brand-kicker">округа Мэйсон · население 1 204</div>
+            <h1>HOLLOW<span>CREEK</span></h1>
+            <div class="brand-sub">тихий пригород, в котором слишком много тишины</div>
+          </div>
+          <div class="menu-grid">
+            <div class="controls">
+              <h3>УПРАВЛЕНИЕ</h3>
+              <ul>
+                <li><b>W A S D</b><span>движение</span></li>
+                <li><b>Shift</b><span>бег</span></li>
+                <li><b>Пробел</b><span>прыжок</span></li>
+                <li><b>C</b><span>присесть</span></li>
+                <li><b>Мышь</b><span>камера / прицел (ПКМ)</span></li>
+                <li><b>ЛКМ</b><span>атака</span></li>
+                <li><b>1 2 3</b><span>бита · револьвер · ружьё</span></li>
+                <li><b>R</b><span>перезарядка</span></li>
+                <li><b>E</b><span>сесть в машину / предмет</span></li>
+                <li><b>M</b><span>звук</span><b>Esc</b><span>пауза</span></li>
+              </ul>
+            </div>
+            <div class="brief">
+              <h3>ПЕРВЫЙ ДЕНЬ</h3>
+              <p>
+                Вы только что вышли из автобуса на главной улице. Впереди — заправка,
+                закусочная, старый сарай и люди, которые слишком внимательно смотрят
+                на незнакомцев.
+              </p>
+              <p class="muted">
+                Следуйте жёлтым маркерам. Покупайте патроны в магазине, не доставайте
+                револьвер без причины — и держитесь подальше от свалки на востоке.
+              </p>
+              <div class="keys-hint">Кликните, чтобы захватить курсор</div>
+            </div>
+          </div>
+          <button id="startBtn" class="big-btn">ВОЙТИ В ГОРОД</button>
+          <div class="credits">Сделано на Three.js · без единого скачанного ассета</div>
+        </div>
+      </div>
+
+      <div id="pause" class="overlay hidden">
+        <div class="menu-card small">
+          <h2>ПАУЗА</h2>
+          <p class="muted">Hollow Creek подождёт.</p>
+          <div class="btn-row">
+            <button id="resumeBtn" class="big-btn">ПРОДОЛЖИТЬ</button>
+            <button id="quitBtn" class="ghost-btn">В ГЛАВНОЕ МЕНЮ</button>
+          </div>
+          <div class="credits">ЛКМ — огонь · ПКМ — прицел · E — машина</div>
+        </div>
+      </div>
+
+      <div id="death" class="overlay hidden">
+        <div class="menu-card small death-card">
+          <h2>ВАС НЕ СТАЛО</h2>
+          <p class="muted" id="deathText">Тихий пригород оказался не таким уж тихим.</p>
+          <div class="credits">Восстановление в клинике округа…</div>
+        </div>
+      </div>
+
+      <div id="loading" class="loading">
+        <div class="loading-inner">
+          <div class="brand-load">HOLLOW CREEK</div>
+          <div class="loading-bar"><i id="loadingFill"></i></div>
+          <div id="loadingText" class="loading-text">расставляем дома…</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
