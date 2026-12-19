@@ -444,8 +444,8 @@ export class World {
       { x: 3.4, z: 12, rotY: 0, type: 'sedan', color: '#42586b' },
       { x: 3.3, z: 40, rotY: Math.PI, type: 'sedan', color: '#8a7a4a' },
       { x: -3.4, z: 58, rotY: 0, type: 'pickup', color: '#4a5f4a' },
-      { x: -9.6, z: -21, rotY: Math.PI / 2, type: 'sedan', color: '#8b3a2f' },
-      { x: -9.6, z: -14, rotY: Math.PI / 2, type: 'pickup', color: '#5b6b70' },
+      { x: -9.7, z: -31.5, rotY: Math.PI / 2, type: 'sedan', color: '#8b3a2f' },
+      { x: -9.7, z: -5.5, rotY: Math.PI / 2, type: 'pickup', color: '#5b6b70' },
       { x: 15.2, z: 14.5, rotY: -Math.PI / 2, type: 'sedan', color: '#c2b39a' },
       { x: 11.5, z: -22, rotY: 0, type: 'van', color: '#7d8570' },
       { x: 86, z: -26, rotY: Math.PI / 2, type: 'van', color: '#8a8f7a' },
@@ -924,6 +924,7 @@ export class World {
     this.colliders = this.ctx.colliders;
     this.shootables = this.ctx.shootables;
     this.interactables = this.ctx.interactables;
+    this.platforms = this.ctx.platforms ?? [];
 
     // register blockers in a fast top-level list too
     this.blockers = this.ctx.shootables.slice();
@@ -1003,6 +1004,19 @@ export class World {
    * Проверка линии видимости по коллайдерам (стены, заборы, дома).
    * Дешевле, чем рейкаст по мешам: используется бандитами перед выстрелом.
    */
+  /** Высота пола под точкой (крыльцо, пол внутри здания). */
+  groundHeightAt(x, z, currentY = 0, step = 0.62) {
+    let best = 0;
+    const plats = this.platforms;
+    if (!plats) return 0;
+    for (let i = 0; i < plats.length; i++) {
+      const p = plats[i];
+      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+      if (p.y > best && p.y <= currentY + step + 0.05) best = p.y;
+    }
+    return best;
+  }
+
   /** Дистанция до ближайшего препятствия вдоль луча (для пуль и трассеров). */
   raycastColliders(origin, dir, maxDist = 120, pad = 0.05) {
     const cols = this.colliders ?? [];

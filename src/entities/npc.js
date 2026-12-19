@@ -32,8 +32,13 @@ export class NPC {
       rigOpts = {
         seed,
         bandit: opts.bandit,
-        shirt: opts.bandit ? pick(['#6b4a35', '#4a3a2a', '#5a4a3a']) : undefined,
-        pants: opts.bandit ? '#3a3428' : undefined,
+        shirt: opts.shirt ?? (opts.bandit ? pick(['#6b4a35', '#4a3a2a', '#5a4a3a']) : undefined),
+        jacket: opts.jacket,
+        pants: opts.pants ?? (opts.bandit ? '#3a3428' : undefined),
+        hat: opts.hat && opts.hat !== 'none' ? opts.hat : undefined,
+        hatColor: opts.hatColor,
+        female: opts.female,
+        longSleeves: opts.longSleeves,
       };
     }
     this.rig = new Humanoid(rigOpts);
@@ -51,7 +56,15 @@ export class NPC {
 
     this.isBandit = !!opts.bandit && !this.isCop;
     this.health = this.isCop ? (this.rank === 'sheriff' ? 145 : 120) : this.isBandit ? 85 : 100;
+    if (opts.tough) this.health = Math.round(this.health * opts.tough);
     this.maxHealth = this.health;
+    /** Имя для сюжетных персонажей; обычные прохожие безымянные. */
+    this.name = opts.name ?? null;
+    /** Сюжетный тег: по нему режиссёр считает, кого уже убили. */
+    this.storyTag = opts.storyTag ?? null;
+    this.storyId = opts.storyId ?? null;
+    /** passive — стоит в кадре катсцены и не стреляет, пока сцена не кончится. */
+    this.passive = !!opts.passive;
     this.state = this.isBandit ? 'guard' : 'walk';
     this.deadT = 0;
     this.fallSide = Math.random() > 0.5 ? 1 : -1;
@@ -79,7 +92,7 @@ export class NPC {
     this.routeDir = 1;
 
     if (this.isBandit) {
-      this.weapon = new Weapon('revolver');
+      this.weapon = new Weapon(opts.weapon ?? 'revolver');
       this.weapon.reserve = 9999;
       this.rig.attachWeapon(this.weapon);
       this.weapon.group.visible = true;
@@ -138,6 +151,16 @@ export class NPC {
     this.route = route;
     this.routeIndex = index;
     this.routeDir = dir;
+  }
+
+  /** Разбудить сюжетного врага: с этого момента он видит и стреляет. */
+  setPassive(v) {
+    this.passive = !!v;
+    if (!this.passive) {
+      this.fovCos = -0.3;
+      this.state = 'guard';
+      this.aiming = true;
+    }
   }
 
   lookAtPoint(x, z) {
@@ -313,7 +336,7 @@ export class NPC {
 
     if (this.isCop) {
       this.updateCop(dt, player, p);
-    } else if (this.isBandit) {
+    } else if (this.isBandit && !this.passive) {
       this.updateBandit(dt, player, distPlayer, playerAlive, p);
     } else {
       this.updateCivilian(dt, player, distPlayer, p);
