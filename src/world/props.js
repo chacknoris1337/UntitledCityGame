@@ -36,6 +36,45 @@ export function addCollider(ctx, lx, lz, w, d, h, y, ox, oz, rotY, kind = 'wall'
   return col;
 }
 
+/** Помечает объект разрушаемым: он не мержится и реагирует на урон. */
+export function markDestructible(obj, opts = {}) {
+  const info = {
+    hp: opts.hp ?? 70,
+    kind: opts.kind ?? 'prop',
+    debris: opts.debris ?? '#8a7a5a',
+    pieces: opts.pieces ?? 9,
+  };
+  obj.userData.destructible = info;
+  obj.traverse((o) => {
+    if (o !== obj) o.userData.destructible = info;
+    if (o.isMesh) o.userData.noMerge = true;
+  });
+  return obj;
+}
+
+export function addCircleCollider(ctx, x, z, r, h, y = 0, kind = 'prop') {
+  const col = {
+    shape: 'circle', x, z, r,
+    minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r,
+    minY: y, maxY: y + h, kind,
+  };
+  ctx.colliders.push(col);
+  return col;
+}
+
+/** Точный коллайдер по мешам объекта (мировые координаты). */
+export function addColliderFromMesh(ctx, obj, kind = 'wall', pad = 0.04) {
+  obj.updateWorldMatrix(true, true);
+  const b3 = new THREE.Box3().setFromObject(obj);
+  const col = {
+    minX: b3.min.x - pad, maxX: b3.max.x + pad,
+    minZ: b3.min.z - pad, maxZ: b3.max.z + pad,
+    minY: Math.max(0, b3.min.y), maxY: b3.max.y, kind,
+  };
+  ctx.colliders.push(col);
+  return col;
+}
+
 export function addMinimap(ctx, lx, lz, w, d, color, ox, oz, rotY) {
   const p = toWorld(lx, lz, ox, oz, rotY);
   ctx.minimap.push({ x: p.x, z: p.z, w, d, color, rotY });
@@ -179,6 +218,7 @@ export function picketFence(length, opts = {}) {
     leaf.rotation.y = -0.9;
     g.add(leaf);
   }
+  markDestructible(g, { hp: 150, kind: 'fence', debris: '#e0d6bf', pieces: 14 });
   return g;
 }
 
@@ -335,6 +375,7 @@ export function buildHouse(ctx, o) {
   mb.add(box(0.1, 1.05, 0.1, MATS.darkWood, { pos: [0, 0.52, 0] }));
   mb.add(box(0.34, 0.3, 0.55, mat('#4b5b5f', { roughness: 0.7 }), { pos: [0, 1.16, 0] }));
   mb.add(cyl(0.17, 0.17, 0.35, mat('#4b5b5f', { roughness: 0.7 }), 10, { pos: [0, 1.33, 0], rot: [Math.PI / 2, 0, 0], scale: [2, 1, 1] }));
+  markDestructible(mb, { hp: 30, kind: 'mailbox', debris: '#4b5b5f', pieces: 6 });
   g.add(mb);
 
   // yard greenery
@@ -359,7 +400,7 @@ export function buildHouse(ctx, o) {
   g.add(blobShadow(1.3, 0.22).translateX(treeSide * (w / 2 + 2.4)).translateZ(fenceZ + 1.2));
 
   // register world footprint
-  addCollider(ctx, 0, 0, w + 0.35, d + 0.35, wallH + 0.5, 0, x, z, rotY, 'house');
+  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, wallH + 0.5, 0, x, z, rotY, 'house');
   const p = toWorld(0, 0, x, z, rotY);
   blocker(ctx, g, w, wallH + roofH + 0.6, d, 0, (wallH + roofH + 0.6) / 2, 0);
   ctx.minimap.push({ x: p.x, z: p.z, w: w + 0.4, d: d + 0.4, color: '#8d7256', rotY });
@@ -413,6 +454,7 @@ export function makeTree(rng = makeRng(7), type = 'oak', scale = 1) {
     }
   }
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  g.userData.solid = { circle: true, r: trunkR * 1.45 + 0.05, h: trunkH };
   return g;
 }
 
@@ -439,6 +481,7 @@ export function makeRock(rng, scale = 1) {
   rock.scale.y = rng.range(0.55, 0.85);
   const g = new THREE.Group();
   g.add(rock);
+  g.userData.solid = { circle: true, r: r * 0.95, h: r * 1.3 };
   return g;
 }
 
@@ -453,11 +496,15 @@ export function buildHayBale(rng, x, z, rotY = 0) {
     ring.rotation.y = Math.PI / 2;
     g.add(ring);
   }
+  g.userData.solid = { circle: true, r: 0.72, h: 1.35 };
+  markDestructible(g, { hp: 45, kind: 'hay', debris: '#c7a75a', pieces: 9 });
   return g;
 }
 
 export function makeBarrel(color = '#7a4a33', fire = false) {
   const g = new THREE.Group();
+  g.userData.solid = { circle: true, r: 0.38, h: 1.15 };
+  markDestructible(g, { hp: 60, kind: 'barrel', debris: color, pieces: 8 });
   const b = cyl(0.32, 0.32, 0.9, mat(color, { roughness: 0.8, metalness: 0.25 }), 12, { pos: [0, 0.45, 0] });
   g.add(b);
   for (const y of [0.18, 0.72]) {
@@ -496,6 +543,8 @@ export function buildBench(x, z, rotY = 0) {
     g.add(box(0.08, 0.48, 0.08, MATS.darkMetal, { pos: [sx, 0.24, -0.18] }));
     g.add(box(0.08, 0.55, 0.08, MATS.darkMetal, { pos: [sx, 0.72, -0.24] }));
   }
+  g.userData.solid = { box: true, h: 0.95 };
+  markDestructible(g, { hp: 95, kind: 'bench', debris: '#8a6a44', pieces: 10 });
   return g;
 }
 
@@ -504,6 +553,8 @@ export function buildTrashBin(x, z) {
   g.position.set(x, 0, z);
   g.add(cyl(0.28, 0.24, 0.85, mat('#44524a', { roughness: 0.85 }), 10, { pos: [0, 0.43, 0] }));
   g.add(cyl(0.3, 0.3, 0.07, MATS.darkMetal, 10, { pos: [0, 0.88, 0] }));
+  g.userData.solid = { circle: true, r: 0.32, h: 0.95 };
+  markDestructible(g, { hp: 55, kind: 'bin', debris: '#44524a', pieces: 7 });
   return g;
 }
 
@@ -559,7 +610,11 @@ export function buildStore(ctx, o) {
 
   // exterior clutter
   for (let i = 0; i < 3; i++) {
-    const crate = box(0.7, 0.6, 0.7, MATS.wood, { pos: [-w / 2 + 1.1 + i * 0.75, 0.7, d / 2 + 1.6] });
+    const crate = new THREE.Group();
+    crate.position.set(-w / 2 + 1.1 + i * 0.75, 0.7, d / 2 + 1.6);
+    crate.add(box(0.7, 0.6, 0.7, MATS.wood, { pos: [0, 0, 0] }));
+    crate.add(box(0.72, 0.07, 0.72, MATS.darkWood, { pos: [0, 0.2, 0] }));
+    markDestructible(crate, { hp: 40, kind: 'crate', debris: '#8a6a44', pieces: 7 });
     g.add(crate);
   }
   const storeBarrel = makeBarrel('#6c5136');
@@ -585,7 +640,7 @@ export function buildStore(ctx, o) {
     g.add(box(0.8, 0.8, 0.5, MATS.metal, { pos: [-w / 2 + 2.2 + i * 2.4, h + 0.1, -2.2] }));
   }
 
-  addCollider(ctx, 0, 0, w + 0.6, d + 0.6, h + 0.8, 0, x, z, rotY, 'store');
+  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.8, 0, x, z, rotY, 'store');
   blocker(ctx, g, w + 0.4, h + 0.8, d + 0.4, 0, (h + 0.8) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#a0573a', x, z, rotY);
   const door = toWorld(0, d / 2 + 1.4, x, z, rotY);
@@ -662,7 +717,7 @@ export function buildDiner(ctx, o) {
     g.add(sphere(0.06, new THREE.MeshBasicMaterial({ color: 0xffdca0 }), 6, { pos: [-4 + i * 1.35, 3.35, d / 2 + 2.2], cast: false }));
   }
 
-  addCollider(ctx, 0, 0, w + 0.6, d + 0.6, h + 1, 0, x, z, rotY, 'diner');
+  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 1, 0, x, z, rotY, 'diner');
   blocker(ctx, g, w + 0.4, h + 1.2, d + 0.4, 0, (h + 1.2) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#b4552f', x, z, rotY);
   const door = toWorld(2.6, d / 2 + 1.3, x, z, rotY);
@@ -737,7 +792,7 @@ export function buildGasStation(ctx, o) {
   g.add(box(0.6, 1.4, 0.5, mat('#a8402f'), { pos: [-2.2, 0.7, 3.2] }));
   g.add(cyl(0.3, 0.26, 0.9, mat('#44524a'), 10, { pos: [-3.4, 0.45, 3.2] }));
 
-  addCollider(ctx, kx, kz, kw + 0.4, kd + 0.4, kh + 0.5, 0, x, z, rotY, 'kiosk');
+  addCollider(ctx, kx, kz, kw + 0.12, kd + 0.12, kh + 0.5, 0, x, z, rotY, 'kiosk');
   addCollider(ctx, 2.5, 0, 13.2, 9.2, 0.4, 4.2, x, z, rotY, 'canopy');
   blocker(ctx, g, 13.2, 0.5, 9.4, 2.5, canopyY, 0);
   blocker(ctx, g, kw + 0.3, kh + 0.6, kd + 0.3, kx, (kh + 0.6) / 2, kz);
@@ -792,7 +847,7 @@ export function buildClinic(ctx, o) {
     b.position.set(sx * 3.4, 0.55, d / 2 + 2.4);
     g.add(b);
   }
-  addCollider(ctx, 0, 0, w + 0.4, d + 0.4, h + 0.5, 0, x, z, rotY, 'clinic');
+  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, h + 0.5, 0, x, z, rotY, 'clinic');
   blocker(ctx, g, w + 0.3, h + 0.6, d + 0.3, 0, (h + 0.6) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.4, d + 0.4, '#b8a78d', x, z, rotY);
   const door = toWorld(0, d / 2 + 1.4, x, z, rotY);
@@ -860,7 +915,7 @@ export function buildChurch(ctx, o) {
     graves.add(stone);
   }
   g.add(graves);
-  addCollider(ctx, 0, 0, w + 0.5, d + 0.5, h + 4, 0, x, z, rotY, 'church');
+  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, h + 4, 0, x, z, rotY, 'church');
   blocker(ctx, g, w + 0.4, h + 6, d + 0.4, 0, (h + 6) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.4, d + 0.4, '#c8c0ae', x, z, rotY);
   return g;
@@ -944,7 +999,7 @@ export function buildBarn(ctx, o) {
     b.position.set(-w / 2 + 1.5 + i * 1.6, 0, d / 2 + 2.2 + (i % 2) * 1.4);
     g.add(b);
   }
-  addCollider(ctx, 0, 0, w + 0.5, d + 0.5, h + 4, 0, x, z, rotY, 'barn');
+  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, h + 4, 0, x, z, rotY, 'barn');
   addCollider(ctx, w / 2 + 3.6, -2, 4.4, 4.4, 12, 0, x, z, rotY, 'silo');
   blocker(ctx, g, w + 0.4, h + 4.5, d + 0.4, 0, (h + 4.5) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#8c3a2a', x, z, rotY);
@@ -981,7 +1036,7 @@ export function buildTrailer(ctx, x, z, rotY, color = '#cfcabc') {
     g.add(box(0.4, 0.4, 0.4, MATS.concrete, { pos: [-1.2, 0.2, sz] }));
     g.add(box(0.4, 0.4, 0.4, MATS.concrete, { pos: [1.2, 0.2, sz] }));
   }
-  addCollider(ctx, 0, 0, 3.6, 9.2, 3.2, 0, x, z, rotY, 'trailer');
+  addCollider(ctx, 0, 0, 3.4, 7.6, 3.2, 0, x, z, rotY, 'trailer');
   blocker(ctx, g, 3.5, 3.2, 9.0, 0, 1.6, 0);
   addMinimap(ctx, 0, 0, 3.6, 9.2, '#b0aa98', x, z, rotY);
   return g;
@@ -1091,7 +1146,7 @@ export function buildBusStop(ctx, x, z, rotY = 0, label = 'BUS 4') {
   g.add(sign);
   // timetable
   g.add(box(1.5, 0.9, 0.06, mat('#e4dcc7'), { pos: [-1.4, 1.55, 0.95] }));
-  addCollider(ctx, 0, 0, 5.0, 2.0, 2.8, 0, x, z, rotY, 'busstop');
+  addCollider(ctx, 0, 0, 4.4, 1.7, 2.8, 0, x, z, rotY, 'busstop');
   addMinimap(ctx, 0, 0, 5, 2, '#3d5a6b', x, z, rotY);
   return g;
 }
@@ -1105,6 +1160,7 @@ export function buildStreetlight(ctx, x, z, rotY = 0) {
   ctx.group.add(g);
   g.add(cyl(0.09, 0.13, 6.4, MATS.darkMetal, 8, { pos: [0, 3.2, 0] }));
   g.add(cyl(0.22, 0.3, 0.6, MATS.concrete, 10, { pos: [0, 0.3, 0] }));
+  g.userData.solid = { circle: true, r: 0.2, h: 6.5 };
   const arm = cyl(0.07, 0.07, 1.9, MATS.darkMetal, 6, { pos: [0.85, 6.45, 0], rot: [0, 0, Math.PI / 2] });
   g.add(arm);
   const head = new THREE.Group();
@@ -1117,6 +1173,7 @@ export function buildStreetlight(ctx, x, z, rotY = 0) {
 
 export function buildPowerPole(ctx, x, z, rotY = 0) {
   const g = new THREE.Group();
+  g.userData.solid = { circle: true, r: 0.22, h: 8 };
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   ctx.group.add(g);
@@ -1193,8 +1250,7 @@ export function buildBillboard(ctx, x, z, rotY, text, sub) {
   g.add(back);
   // catwalk
   g.add(box(8.8, 0.1, 0.6, MATS.darkMetal, { pos: [0, 5.1, 0.4] }));
-  addCollider(ctx, -2.4, 0, 0.4, 0.4, 7, 0, x, z, rotY, 'billboard');
-  addCollider(ctx, 2.4, 0, 0.4, 0.4, 7, 0, x, z, rotY, 'billboard');
+  addCollider(ctx, 0, 0, 5.2, 0.5, 7.2, 0, x, z, rotY, 'billboard');
   return g;
 }
 
@@ -1250,6 +1306,7 @@ export function buildPark(ctx, x, z) {
   pt.add(box(0.15, 0.75, 0.9, MATS.wood, { pos: [-1, 0.4, 0] }));
   pt.add(box(0.15, 0.75, 0.9, MATS.wood, { pos: [1, 0.4, 0] }));
   for (const sz of [-1, 1]) pt.add(box(2.4, 0.08, 0.35, MATS.wood, { pos: [0, 0.45, sz * 0.8] }));
+  markDestructible(pt, { hp: 110, kind: 'table', debris: '#8a6a44', pieces: 12 });
   g.add(pt);
   // low fence along road edge
   g.add(box(20, 0.5, 0.1, MATS.darkWood, { pos: [0, 0.25, 9.8] }));
@@ -1264,5 +1321,257 @@ export function buildCratesAndJunk(ctx, x, z) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   ctx.group.add(g);
+  return g;
+}
+
+/* ------------------------------------------------------------ gun shop */
+
+export function buildGunShop(ctx, o) {
+  const x = o.x, z = o.z, rotY = o.rotY ?? 0;
+  const w = 10.5, d = 8, h = 3.9;
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  ctx.group.add(g);
+
+  g.add(box(w + 0.6, 0.36, d + 0.6, MATS.concrete, { pos: [0, 0.18, 0] }));
+  g.add(box(w, h, d, MATS.brick, { pos: [0, 0.36 + h / 2, 0] }));
+  // parapet + flat roof
+  g.add(box(w + 0.5, 0.55, d + 0.5, mat('#6f6154', { roughness: 0.9 }), { pos: [0, 0.36 + h + 0.2, 0] }));
+  g.add(box(w - 1.2, 0.9, d - 1.2, MATS.darkMetal, { pos: [0, 0.36 + h + 0.7, 0] }));
+  // barred display windows
+  for (const sx of [-1, 1]) {
+    g.add(box(3.1, 1.9, 0.14, MATS.trim, { pos: [sx * 2.9, 1.9, d / 2 + 0.02] }));
+    g.add(box(2.8, 1.65, 0.08, MATS.glassLit, { pos: [sx * 2.9, 1.9, d / 2 + 0.07], cast: false }));
+    for (let i = 0; i < 5; i++) {
+      g.add(box(0.06, 1.7, 0.06, MATS.darkMetal, { pos: [sx * 2.9 - 1.25 + i * 0.62, 1.9, d / 2 + 0.13], cast: false }));
+    }
+    // rifle silhouettes in the window
+    for (let i = 0; i < 2; i++) {
+      const rifle = new THREE.Group();
+      rifle.position.set(sx * 2.9 - 0.55 + i * 1.1, 1.95, d / 2 + 0.1);
+      rifle.add(box(0.05, 0.05, 0.9, mat('#20242a', { roughness: 0.6 }), { pos: [0, 0, 0], cast: false }));
+      rifle.add(box(0.16, 0.16, 0.32, MATS.wood, { pos: [0, -0.02, 0.36], cast: false }));
+      rifle.rotation.y = Math.PI / 2;
+      rifle.rotation.z = 0.3 - i * 0.6;
+      g.add(rifle);
+    }
+  }
+  // door
+  g.add(box(1.5, 2.4, 0.16, MATS.darkWood, { pos: [0, 1.5, d / 2 + 0.02] }));
+  g.add(box(0.9, 1.0, 0.08, MATS.glass, { pos: [0, 2.0, d / 2 + 0.11], cast: false }));
+  g.add(box(0.1, 0.1, 0.16, MATS.chrome, { pos: [0.55, 1.2, d / 2 + 0.13], cast: false }));
+
+  // big sign
+  const sign = signBoard(ctx, g, {
+    y: 3.35, z: d / 2 + 0.16, w: 7.6, h: 1.15,
+    texture: signTexture({
+      text: 'HOLLOW CREEK GUNS', sub: 'ОРУЖИЕ · ПАТРОНЫ · ЛИЦЕНЗИИ', bg: '#221f1b', fg: '#e8dcc0', accent: '#c8532f', key: 'gunshop',
+    }),
+    emissive: 0x2a1208, emissiveIntensity: 0.5,
+  });
+  sign.position.y = 3.4;
+  // neon strip over the door
+  g.add(box(2.0, 0.12, 0.1, new THREE.MeshStandardMaterial({ color: 0xd9603a, emissive: 0x8a2a10, emissiveIntensity: 1.4 }), { pos: [0, 2.95, d / 2 + 0.2], cast: false }));
+
+  // awning
+  g.add(box(w - 0.8, 0.12, 1.7, mat('#3a3a34', { roughness: 0.9 }), { pos: [0, 2.85, d / 2 + 0.85], rot: [0.16, 0, 0] }));
+
+  // outdoor clutter: sandbags, crates
+  for (let i = 0; i < 4; i++) {
+    g.add(box(0.55, 0.28, 0.42, mat('#a89a76', { roughness: 0.95 }), { pos: [-w / 2 + 1.2 + i * 0.6, 0.5 + (i % 2) * 0.26, d / 2 + 1.5] }));
+  }
+  const crate = box(0.9, 0.8, 0.9, MATS.wood, { pos: [w / 2 - 1.2, 0.4, d / 2 + 1.4] });
+  g.add(crate);
+
+  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.9, 0, x, z, rotY, 'gunshop');
+  blocker(ctx, g, w + 0.4, h + 0.9, d + 0.4, 0, (h + 0.9) / 2, 0);
+  addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#7a3a2a', x, z, rotY);
+  const door = toWorld(0, d / 2 + 1.5, x, z, rotY);
+  ctx.interactables.push({ type: 'gunshop', x: door.x, z: door.z, radius: 2.8, label: 'Оружейный магазин' });
+  return g;
+}
+
+/* ------------------------------------------------------- police station */
+
+export function buildPoliceStation(ctx, o) {
+  const x = o.x, z = o.z, rotY = o.rotY ?? 0;
+  const w = 14, d = 10, h = 4.3;
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  ctx.group.add(g);
+
+  g.add(box(w + 0.8, 0.4, d + 0.8, MATS.concrete, { pos: [0, 0.2, 0] }));
+  g.add(box(w, h, d, sidingMaterial('#cfc6b2', 6, 2), { pos: [0, 0.4 + h / 2, 0] }));
+  // roof with gable
+  g.add(box(w + 1.0, 0.35, d + 1.0, mat('#4c5157', { roughness: 0.85 }), { pos: [0, 0.4 + h + 0.15, 0] }));
+  const roof = mesh(new THREE.CylinderGeometry(0.01, (d + 1.0) * 0.72, 2.2, 4, 1), mat('#3f4a52', { roughness: 0.8 }), {
+    pos: [0, 0.4 + h + 1.25, 0], rot: [0, Math.PI / 4, 0],
+  });
+  roof.scale.x = (w + 1.4) / (d + 1.0);
+  g.add(roof);
+
+  // windows
+  for (let i = 0; i < 3; i++) {
+    for (const yy of [1.9, 3.4]) {
+      g.add(box(1.35, 1.1, 0.12, MATS.trim, { pos: [-4.2 + i * 4.2, yy, d / 2 + 0.02] }));
+      g.add(box(1.15, 0.9, 0.07, MATS.glass, { pos: [-4.2 + i * 4.2, yy, d / 2 + 0.08], cast: false }));
+    }
+  }
+  // entrance with steps and columns
+  g.add(box(2.6, 2.4, 0.18, MATS.darkWood, { pos: [0, 1.6, d / 2 + 0.02] }));
+  g.add(box(1.9, 1.0, 0.08, MATS.glassLit, { pos: [0, 2.1, d / 2 + 0.12], cast: false }));
+  for (const sx of [-1, 1]) {
+    g.add(cyl(0.16, 0.16, 3.3, MATS.trim, 10, { pos: [sx * 2.1, 1.85, d / 2 + 0.9] }));
+  }
+  g.add(box(5.2, 0.32, 2.2, MATS.trim, { pos: [0, 3.6, d / 2 + 0.8] }));
+  g.add(box(2.2, 0.18, 0.18, MATS.trim, { pos: [0, 0.19, d / 2 + 1.6] }));
+  g.add(box(2.6, 0.18, 0.18, MATS.trim, { pos: [0, 0.09, d / 2 + 2.0] }));
+
+  // sign
+  const sign = signBoard(ctx, g, {
+    y: 4.15, z: d / 2 + 0.16, w: 6.4, h: 0.95,
+    texture: signTexture({
+      text: 'HOLLOW CREEK SHERIFF', sub: 'ПОЛИЦИЯ · ОКРУГ МЭЙСОН', bg: '#1f2c3a', fg: '#e8eef2', accent: '#c9a151', key: 'police',
+    }),
+    emissive: 0x0e1620, emissiveIntensity: 0.5,
+  });
+  sign.position.y = 4.2;
+
+  // flag pole
+  const pole = new THREE.Group();
+  pole.position.set(w / 2 - 1.4, 0, d / 2 + 2.2);
+  pole.add(cyl(0.06, 0.07, 6.2, MATS.chrome, 8, { pos: [0, 3.1, 0] }));
+  const flag = box(1.6, 1.0, 0.04, mat('#2f4a6b', { roughness: 0.9 }), { pos: [0.8, 5.5, 0], cast: false });
+  pole.add(flag);
+  for (let i = 0; i < 3; i++) {
+    pole.add(box(0.9, 0.09, 0.05, MATS.trim, { pos: [0.7, 5.8 - i * 0.25, 0.01], cast: false }));
+  }
+  g.add(pole);
+
+  // parking lot
+  g.add(box(w + 4, 0.07, 9, new THREE.MeshStandardMaterial({ map: MATS.road.map, roughness: 0.95, color: 0xa4a4a0 }), {
+    pos: [0, 0.035, d / 2 + 6.4], cast: false,
+  }));
+  for (let i = 0; i < 3; i++) {
+    g.add(box(0.12, 0.02, 4.6, mat('#e6e1d2', { roughness: 0.8 }), { pos: [-4 + i * 4, 0.075, d / 2 + 6.4], cast: false }));
+  }
+
+  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 1.2, 0, x, z, rotY, 'police');
+  blocker(ctx, g, w + 0.6, h + 1.2, d + 0.6, 0, (h + 1.2) / 2, 0);
+  addMinimap(ctx, 0, 0, w + 0.7, d + 0.7, '#3d5a7a', x, z, rotY);
+  ctx.shootingRange = { x, z };
+  return g;
+}
+
+/* ----------------------------------------------------------- warehouse */
+
+export function buildWarehouse(ctx, o) {
+  const x = o.x, z = o.z, rotY = o.rotY ?? 0;
+  const w = o.w ?? 18, d = o.d ?? 13, h = o.h ?? 6.2;
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  ctx.group.add(g);
+
+  const wallMat = mat(o.color ?? '#8d9296', { roughness: 0.7, metalness: 0.35 });
+  const ribMat = mat('#6f7478', { roughness: 0.7, metalness: 0.4 });
+  g.add(box(w + 0.8, 0.35, d + 0.8, MATS.concrete, { pos: [0, 0.17, 0] }));
+  g.add(box(w, h, d, wallMat, { pos: [0, 0.35 + h / 2, 0] }));
+  // corrugated ribs
+  const ribs = Math.floor(w / 1.1);
+  for (let i = 0; i < ribs; i++) {
+    g.add(box(0.12, h, 0.1, ribMat, { pos: [-w / 2 + 0.6 + i * 1.1, 0.35 + h / 2, d / 2 + 0.03], cast: false }));
+    g.add(box(0.12, h, 0.1, ribMat, { pos: [-w / 2 + 0.6 + i * 1.1, 0.35 + h / 2, -d / 2 - 0.03], cast: false }));
+  }
+  // roof
+  g.add(box(w + 1.2, 0.3, d + 1.2, MATS.roofMetal, { pos: [0, 0.35 + h + 0.15, 0] }));
+  // roller door
+  g.add(box(w * 0.42, h * 0.72, 0.2, mat('#5a5f63', { roughness: 0.6, metalness: 0.5 }), { pos: [-w * 0.18, 0.35 + h * 0.36, d / 2 + 0.12] }));
+  for (let i = 0; i < 8; i++) {
+    g.add(box(w * 0.42, 0.06, 0.06, ribMat, { pos: [-w * 0.18, 0.6 + i * 0.55, d / 2 + 0.24], cast: false }));
+  }
+  // man door + windows
+  g.add(box(1.1, 2.2, 0.16, MATS.darkMetal, { pos: [w * 0.28, 1.45, d / 2 + 0.1] }));
+  for (let i = 0; i < 3; i++) {
+    g.add(box(1.6, 0.8, 0.12, MATS.glass, { pos: [-w * 0.34 + i * 2.4, h - 0.6, d / 2 + 0.08], cast: false }));
+  }
+  // side vents + pipes
+  for (let i = 0; i < 3; i++) {
+    g.add(cyl(0.22, 0.22, 0.5, MATS.darkMetal, 8, { pos: [w / 2 + 0.1, h - 0.9, -d / 3 + i * 3.2], rot: [0, 0, Math.PI / 2] }));
+  }
+  g.add(cyl(0.14, 0.14, h * 0.8, MATS.darkMetal, 8, { pos: [-w / 2 - 0.16, h * 0.42, -d / 2 + 0.6] }));
+
+  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.6, 0, x, z, rotY, 'warehouse');
+  blocker(ctx, g, w + 0.6, h + 0.6, d + 0.6, 0, (h + 0.6) / 2, 0);
+  addMinimap(ctx, 0, 0, w + 0.7, d + 0.7, '#6b7076', x, z, rotY);
+  return g;
+}
+
+/* ---------------------------------------------------------------- pond */
+
+export function buildPond(ctx, x, z, r = 24) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  ctx.group.add(g);
+
+  const sand = mesh(new THREE.CircleGeometry(r * 1.16, 28), mat('#c8b48a', { roughness: 0.95 }), {
+    pos: [0, 0.02, 0], rot: [-Math.PI / 2, 0, 0], cast: false,
+  });
+  g.add(sand);
+  const water = mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshStandardMaterial({
+    color: 0x4a7a86, roughness: 0.08, metalness: 0.55, transparent: true, opacity: 0.9,
+  }), { pos: [0, 0.055, 0], rot: [-Math.PI / 2, 0, 0], cast: false });
+  g.add(water);
+  g.userData.water = water;
+
+  // reeds around the edge
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand(-0.1, 0.1);
+    const rr = r * rand(1.02, 1.12);
+    const reed = new THREE.Group();
+    reed.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr);
+    for (let k = 0; k < 4; k++) {
+      reed.add(box(0.05, rand(0.7, 1.3), 0.05, mat('#7d8a4a', { roughness: 1 }), {
+        pos: [rand(-0.3, 0.3), 0.5, rand(-0.3, 0.3)], rot: [rand(-0.15, 0.15), 0, rand(-0.15, 0.15)], cast: false,
+      }));
+    }
+    g.add(reed);
+  }
+  // dock
+  const dock = new THREE.Group();
+  dock.position.set(r * 0.75, 0, -r * 0.2);
+  dock.rotation.y = 0.6;
+  for (let i = 0; i < 7; i++) {
+    dock.add(box(2.4, 0.1, 0.34, MATS.wood, { pos: [0, 0.32, -2.2 + i * 0.62] }));
+  }
+  for (const sz of [-2.2, -0.4, 1.4]) {
+    for (const sx of [-1.1, 1.1]) {
+      dock.add(cyl(0.09, 0.09, 1.4, MATS.darkWood, 6, { pos: [sx, 0.05, sz] }));
+    }
+  }
+  g.add(dock);
+
+  addMinimap(ctx, 0, 0, r * 2.3, r * 2.3, '#3f6a76', x, z, 0);
+  return g;
+}
+
+/* -------------------------------------------------------------- mailbox */
+
+export function buildMailbox(ctx, x, z, rotY = 0, color = '#c8c9c4') {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  ctx.group.add(g);
+  g.add(cyl(0.055, 0.06, 1.05, MATS.darkWood, 8, { pos: [0, 0.52, 0] }));
+  const body = mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.5, 12, 1, false, 0, Math.PI), mat(color, { roughness: 0.5, metalness: 0.35 }), {
+    pos: [0, 1.16, 0], rot: [Math.PI / 2, 0, Math.PI / 2],
+  });
+  g.add(body);
+  g.add(box(0.38, 0.02, 0.5, mat(color, { roughness: 0.5, metalness: 0.35 }), { pos: [0, 1.04, 0] }));
+  g.add(box(0.06, 0.16, 0.02, mat('#b03a2c', { roughness: 0.7 }), { pos: [0.13, 1.24, 0.26] }));
+  g.userData.solid = { circle: true, r: 0.26, h: 1.35 };
+  markDestructible(g, { hp: 30, kind: 'mailbox', debris: color, pieces: 6 });
   return g;
 }

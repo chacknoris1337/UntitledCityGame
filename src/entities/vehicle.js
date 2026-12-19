@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MATS } from '../world/materials.js';
-import { box, cyl, mesh, mat, clamp, damp, rand } from '../core/utils.js';
+import { box, cyl, mesh, mat, clamp, damp, rand, pick } from '../core/utils.js';
 
 const GLASS = new THREE.MeshStandardMaterial({ color: 0x2b3740, roughness: 0.08, metalness: 0.75 });
 const CHROME = new THREE.MeshStandardMaterial({ color: 0xc6ccce, roughness: 0.16, metalness: 1 });
@@ -34,7 +34,7 @@ function buildWheel(x, z, radius = 0.36, width = 0.24) {
   return g;
 }
 
-function buildCarModel(type, color) {
+function buildCarModel(type, color, opts = {}) {
   const g = new THREE.Group();
   const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.35 });
   const paintDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.72), roughness: 0.5, metalness: 0.3 });
@@ -131,6 +131,40 @@ function buildCarModel(type, color) {
     }
   }
 
+  if (opts.police) {
+    // «панда»: белый кузов, чёрные двери, мигалка и решётка
+    const black = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.5, metalness: 0.3 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.45, metalness: 0.2 });
+    const badge = new THREE.MeshStandardMaterial({ color: 0xd7b25a, roughness: 0.3, metalness: 0.9 });
+    for (const sx of [-1, 1]) {
+      // чёрная дверь
+      g.add(box(0.055, 0.56, 1.62, black, { pos: [sx * 0.94, 0.86, -0.15], cast: false }));
+      // «POLICE» — три белые плашки
+      for (let i = 0; i < 3; i++) {
+        g.add(box(0.02, 0.1, 0.42 - i * 0.06, white, { pos: [sx * 0.975, 0.98, -0.02 - i * 0.02], cast: false }));
+      }
+      // звезда на двери
+      g.add(cyl(0.065, 0.065, 0.02, badge, 8, { pos: [sx * 0.975, 0.82, 0.52], rot: [0, 0, Math.PI / 2], cast: false }));
+      // чёрное крыло сзади
+      g.add(box(0.045, 0.3, 0.7, black, { pos: [sx * 0.945, 0.72, -1.55], cast: false }));
+    }
+    // чёрный капот и багажник
+    g.add(box(1.72, 0.03, 1.0, black, { pos: [0, 1.02, 1.72], cast: false }));
+    g.add(box(1.72, 0.03, 0.8, black, { pos: [0, 1.02, -1.95], cast: false }));
+    // световая балка
+    g.add(box(1.15, 0.08, 0.24, black, { pos: [0, 1.62, 0.36] }));
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xd83a2a, emissive: 0xa01a10, emissiveIntensity: 1.6, roughness: 0.4 });
+    const blueMat = new THREE.MeshStandardMaterial({ color: 0x2f6ad8, emissive: 0x1030a0, emissiveIntensity: 1.8, roughness: 0.4 });
+    const lamps = [
+      box(0.44, 0.15, 0.22, redMat, { pos: [-0.28, 1.7, 0.36], cast: false }),
+      box(0.44, 0.15, 0.22, blueMat, { pos: [0.28, 1.7, 0.36], cast: false }),
+    ];
+    for (const l of lamps) g.add(l);
+    g.userData.lightbar = { red: lamps[0], blue: lamps[1], redMat, blueMat };
+    // решётка и «клыки»
+    g.add(box(1.24, 0.3, 0.09, black, { pos: [0, 0.86, 2.28], cast: false }));
+    for (const sx of [-1, 1]) g.add(box(0.5, 0.12, 0.06, black, { pos: [sx * 0.42, 0.6, 2.3], cast: false }));
+  }
   for (const w of wheels) g.add(w);
   // interior hints: seats + driver silhouette
   if (type !== 'van') {
@@ -153,12 +187,145 @@ function buildCarModel(type, color) {
   return g;
 }
 
+/**
+ * Уличное движение по кольцевым маршрутам вокруг кварталов.
+ * Маршрут — прямоугольник внутри квартала, смещённый на полосу,
+ * поэтому машина всегда едет по правой стороне и никогда не уезжает
+ * с асфальта. Повороты плавные, перед людьми и машинами тормозит.
+ */
+class TrafficAI {
+  constructor(game, v) {
+    this.game = game;
+    this.v = v;
+    this.lane = 1.75;
+    this.speedCap = rand(6.5, 9.5);
+    this.loops = game.world.trafficLoops ?? [];
+    this.loop = null;
+    this.wp = 0;
+    this.stuck = 0;
+    this.honkCooldown = rand(0, 4);
+    this.spawn();
+  }
+
+  spawn() {
+    const v = this.v;
+    if (!this.loops.length) return;
+    // выбираем место подальше от игрока
+    let loop = this.loops[0];
+    let best = 0;
+    let bestScore = -1;
+    for (let tries = 0; tries < 8; tries++) {
+      const l = pick(this.loops);
+      const k = Math.floor(rand(0, l.length));
+      const p = l[k];
+      const d = this.game.player
+        ? Math.hypot(p[0] - this.game.player.position.x, p[1] - this.game.player.position.z)
+        : 100;
+      const score = d;
+      if (score > bestScore) { bestScore = score; loop = l; best = k; }
+      if (d > 45) break;
+    }
+    this.loop = loop;
+    this.wp = (best + 1) % loop.length;
+    const start = loop[best];
+    // ставим между углами, чтобы не спавниться ровно на перекрёстке
+    const next = loop[this.wp];
+    const t = 0.5;
+    v.position.set(start[0] + (next[0] - start[0]) * t, 0, start[1] + (next[1] - start[1]) * t);
+    v.yaw = Math.atan2(next[0] - start[0], next[1] - start[1]);
+    v.speed = rand(2, 5);
+    v.group.position.set(v.position.x, 0, v.position.z);
+    v.group.rotation.y = v.yaw;
+    this.stuck = 0;
+    this.wp = loop.indexOf(next);
+  }
+
+  clearance() {
+    const v = this.v;
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+    let minD = 30;
+    let kind = 'none';
+    const check = (p, k, extra = 0) => {
+      if (!p) return;
+      const dx = p.x - v.position.x;
+      const dz = p.z - v.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 22 || dist < 0.001) return;
+      const ahead = (dx * fx + dz * fz) / dist;
+      if (ahead < 0.55) return;
+      const lateral = Math.abs(dx * fz - dz * fx);
+      if (lateral > 2.2 + extra) return;
+      if (dist < minD) { minD = dist; kind = k; }
+    };
+    for (const o of this.game.vehicleManager.vehicles) if (o !== v) check(o.position, 'vehicle', 0.5);
+    for (const n of this.game.npcManager.npcs) if (!n.isDead) check(n.position, 'npc');
+    const p = this.game.player;
+    if (p && !p.vehicle && !p.dead) check(p.position, 'player');
+    this.clearKind = kind;
+    return minD;
+  }
+
+  update(dt) {
+    const v = this.v;
+    if (!this.loop || !this.loop.length) return;
+
+    let wp = this.loop[this.wp];
+    let dx = wp[0] - v.position.x;
+    let dz = wp[1] - v.position.z;
+    let dist = Math.hypot(dx, dz);
+    // дошли до точки — берём следующую (иногда пропускаем, чтобы срезать угол помягче)
+    let guard = 0;
+    while (dist < 5.5 && guard++ < 4) {
+      this.wp = (this.wp + 1) % this.loop.length;
+      wp = this.loop[this.wp];
+      dx = wp[0] - v.position.x;
+      dz = wp[1] - v.position.z;
+      dist = Math.hypot(dx, dz);
+    }
+
+    const desiredYaw = Math.atan2(dx, dz);
+    let dy = ((desiredYaw - v.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    const maxTurn = (1.4 + Math.abs(v.speed) * 0.14) * dt;
+    v.yaw += clamp(dy, -maxTurn, maxTurn);
+
+    let want = this.speedCap;
+    if (Math.abs(dy) > 0.35) want *= 0.5;
+    else if (Math.abs(dy) > 0.12) want *= 0.8;
+
+    const clear = this.clearance();
+    const isNpc = this.clearKind === 'npc';
+    if (clear < 14) {
+      const floor = isNpc ? 2.4 : 0;
+      want = Math.min(want, Math.max(floor, (clear - (isNpc ? 2.0 : 3.8)) * 1.3));
+      if (clear < 7 && v.speed < (isNpc ? 3.2 : 1.4)) {
+        this.honkCooldown -= dt;
+        if (this.honkCooldown <= 0) {
+          this.honkCooldown = rand(3, 6);
+          this.game.audio.horn?.();
+        }
+      }
+    }
+
+    v.speed = damp(v.speed, want, 3.6, dt);
+    if (v.speed < 0.06 && want < 0.06) v.speed = 0;
+    v.position.x += Math.sin(v.yaw) * v.speed * dt;
+    v.position.z += Math.cos(v.yaw) * v.speed * dt;
+    v.group.position.set(v.position.x, 0, v.position.z);
+    v.group.rotation.y = v.yaw;
+    v.animateWheels(dt);
+    v.engineNoise = clamp(v.speed / 9, 0, 1);
+
+    if (v.speed < 0.4) this.stuck += dt; else this.stuck = 0;
+    if (this.stuck > 6) this.spawn();
+  }
+}
+
 export class Vehicle {
   constructor(game, opts) {
     this.game = game;
     this.type = opts.type ?? 'sedan';
     this.color = opts.color ?? '#7a4a35';
-    this.group = buildCarModel(this.type, this.color);
+    this.group = buildCarModel(this.type, this.color, { police: !!opts.police });
     this.group.userData.vehicle = this;
     this.group.userData.dynamic = true;
     this.group.traverse((o) => { if (o.isMesh) o.userData.vehicle = this; });
@@ -174,10 +341,11 @@ export class Vehicle {
     this.wheelSpin = 0;
     this.horn = 0;
     this.wheels = this.group.wheels;
-    this.trafficRoute = opts.trafficRoute ?? null;
-    this.trafficIndex = opts.trafficIndex ?? 0;
-    this.trafficSpeed = opts.trafficSpeed ?? 7;
+    this.trafficAI = null;
     this.engineNoise = 0;
+    this.police = opts.police ?? false;
+    this.lights = 0;
+    this.honkTimer = 0;
   }
 
   get forward() {
@@ -185,32 +353,6 @@ export class Vehicle {
   }
 
   get speedAbs() { return Math.abs(this.speed); }
-
-  updateTraffic(dt) {
-    if (!this.trafficRoute) {
-      // simple back-and-forth along the main road
-      this.trafficRoute = {
-        points: [[2.3, -118], [2.3, 118], [-2.3, 122], [-2.3, -118], [2.3, -122]],
-      };
-    }
-    const pts = this.trafficRoute.points;
-    const target = pts[this.trafficIndex % pts.length];
-    const dx = target[0] - this.position.x;
-    const dz = target[1] - this.position.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 2.5) {
-      this.trafficIndex = (this.trafficIndex + 1) % pts.length;
-    }
-    const desiredYaw = Math.atan2(dx, dz);
-    let dy = ((desiredYaw - this.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-    this.yaw += clamp(dy, -1.6 * dt, 1.6 * dt);
-    this.speed = damp(this.speed, this.trafficSpeed, 2, dt);
-    this.position.x += Math.sin(this.yaw) * this.speed * dt;
-    this.position.z += Math.cos(this.yaw) * this.speed * dt;
-    this.group.position.set(this.position.x, 0, this.position.z);
-    this.group.rotation.y = this.yaw;
-    this.animateWheels(dt);
-  }
 
   animateWheels(dt) {
     this.wheelSpin += this.speed * dt * 2.4;
@@ -251,7 +393,13 @@ export class Vehicle {
     const radius = 1.55;
     const test = { x: nx, z: nz };
     const before = { x: test.x, z: test.z };
+    this.hitWeak = [];
     this.resolveCarCollision(test, radius);
+    if (this.hitWeak.length && Math.abs(this.speed) > 6) {
+      for (const w of this.hitWeak) {
+        this.game.destruction?.hit(w, Math.abs(this.speed) * 6, new THREE.Vector3(test.x, 0.7, test.z), this.forward.clone());
+      }
+    }
     if (Math.abs(test.x - before.x) > 0.001 || Math.abs(test.z - before.z) > 0.001) {
       if (Math.abs(this.speed) > 6) {
         this.game.audio.crash();
@@ -264,7 +412,7 @@ export class Vehicle {
     this.position.z = test.z;
 
     // world bounds
-    const B = 112;
+    const B = (this.game.world.bounds?.max ?? 150) - 3;
     this.position.x = clamp(this.position.x, -B, B);
     this.position.z = clamp(this.position.z, -B, B);
 
@@ -293,13 +441,30 @@ export class Vehicle {
 
   resolveCarCollision(test, radius) {
     for (const b of this.game.world.colliders) {
+      if (b.disabled) continue;
       if (b.minY > 1.6 || b.maxY < 0.2) continue;
+      if (b.shape === 'circle') {
+        const dxc = test.x - b.x;
+        const dzc = test.z - b.z;
+        const dc = Math.hypot(dxc, dzc);
+        const rr = radius + b.r;
+        if (dc >= rr) continue;
+        if (b.weak && this.hitWeak && !this.hitWeak.includes(b.weak)) this.hitWeak.push(b.weak);
+        if (dc > 1e-4) {
+          test.x = b.x + (dxc / dc) * rr;
+          test.z = b.z + (dzc / dc) * rr;
+        } else {
+          test.x = b.x + rr;
+        }
+        continue;
+      }
       const cx = clamp(test.x, b.minX, b.maxX);
       const cz = clamp(test.z, b.minZ, b.maxZ);
       const dx = test.x - cx;
       const dz = test.z - cz;
       const d2 = dx * dx + dz * dz;
       if (d2 > radius * radius) continue;
+      if (b.weak && this.hitWeak && !this.hitWeak.includes(b.weak)) this.hitWeak.push(b.weak);
       if (d2 > 1e-6) {
         const d = Math.sqrt(d2);
         test.x = cx + (dx / d) * radius;
@@ -311,7 +476,18 @@ export class Vehicle {
   }
 
   update(dt) {
-    if (this.isTraffic) this.updateTraffic(dt);
+    if (this.trafficAI) this.trafficAI.update(dt);
+    this.updateLights(dt);
+  }
+
+  updateLights(dt) {
+    const lb = this.group.userData.lightbar;
+    if (!lb) return;
+    this.lights += dt;
+    const on = this.policeActive !== false;
+    const phase = Math.sin(this.lights * 9);
+    lb.redMat.emissiveIntensity = on && phase > 0 ? 2.6 : 0.25;
+    lb.blueMat.emissiveIntensity = on && phase <= 0 ? 2.8 : 0.25;
   }
 }
 
@@ -336,14 +512,17 @@ export class VehicleManager {
       this.vehicles.push(v);
       this.game.scene.add(v.group);
     }
-    // two cars cruising the main street
-    const trafficSpecs = [
-      { x: 2.3, z: -70, rotY: 0, type: 'sedan', color: '#5b6b70', traffic: true, trafficIndex: 1, trafficSpeed: 6.5 },
-      { x: -2.3, z: 40, rotY: Math.PI, type: 'pickup', color: '#8a7a4a', traffic: true, trafficIndex: 3, trafficSpeed: 6.0 },
-    ];
-    for (const spec of trafficSpecs) {
-      const v = new Vehicle(this.game, spec);
-      v.trafficRoute = { points: [[2.3, -118], [2.3, 118], [-2.3, 122], [-2.3, -118], [2.3, -122]] };
+    // поток машин по сетке улиц
+    this.trafficCount = 14;
+    for (let i = 0; i < this.trafficCount; i++) {
+      const v = new Vehicle(this.game, {
+        x: 0, z: 0, rotY: 0,
+        type: pick(['sedan', 'sedan', 'pickup', 'van']),
+        color: pick(['#5b6b70', '#8a7a4a', '#7d8570', '#42586b', '#7a4a35', '#9a8f7a', '#3f5348', '#8b3a2f']),
+        traffic: true,
+      });
+      v.isTraffic = true;
+      v.trafficAI = new TrafficAI(this.game, v);
       this.traffic.push(v);
       this.vehicles.push(v);
       this.game.scene.add(v.group);
@@ -354,19 +533,20 @@ export class VehicleManager {
   update(dt, player) {
     for (const v of this.vehicles) {
       if (v === player.vehicle) continue;
-      if (v.isTraffic) {
-        v.updateTraffic(dt);
-        // wake the player up if a car is about to hit them
-        if (player.vehicle !== v && player.health > 0) {
-          const dx = player.position.x - v.position.x;
-          const dz = player.position.z - v.position.z;
-          const d = Math.hypot(dx, dz);
-          if (d < 2.0 && Math.abs(v.speed) > 3) {
-            player.takeDamage(18 * Math.min(1, Math.abs(v.speed) / 8), v.position);
-            player.knockback.set(dx / (d || 1), 0, dz / (d || 1)).multiplyScalar(5);
-            this.game.effects.addShake(0.5);
-          }
-        }
+      if (v.policeAI) v.policeAI.update(dt);
+      else if (v.trafficAI) v.trafficAI.update(dt);
+    }
+    // машина могла наехать на игрока
+    for (const v of this.traffic) {
+      if (player.vehicle === v || player.health <= 0) continue;
+      const dx = player.position.x - v.position.x;
+      const dz = player.position.z - v.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1.9 && Math.abs(v.speed) > 3.2) {
+        player.takeDamage(14 * Math.min(1, Math.abs(v.speed) / 8), v.position);
+        player.knockback.set(dx / (d || 1), 0, dz / (d || 1)).multiplyScalar(5);
+        this.game.effects.addShake(0.45);
+        v.speed *= 0.5;
       }
     }
   }

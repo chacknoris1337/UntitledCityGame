@@ -12,17 +12,44 @@ export const WEAPON_DEFS = {
     id: 'baton', name: 'БИТА', slot: 1, melee: true,
     damage: 38, range: 2.5, cooldown: 0.62, swing: 0.34,
   },
+  knife: {
+    id: 'knife', name: 'НОЖ', slot: 2, melee: true, throwable: true,
+    damage: 26, range: 1.85, cooldown: 0.42, swing: 0.22,
+    throwDamage: 68, throwSpeed: 26,
+  },
+  axe: {
+    id: 'axe', name: 'ТОПОР', slot: 3, melee: true, heavy: true,
+    damage: 64, range: 2.3, cooldown: 0.95, swing: 0.52,
+  },
   revolver: {
-    id: 'revolver', name: 'РЕВОЛЬВЕР', slot: 2, melee: false,
+    id: 'revolver', name: 'РЕВОЛЬВЕР', slot: 4, melee: false,
     damage: 42, headshot: 2.3, rate: 0.4, mag: 6, reload: 1.9,
-    spread: 0.005, pellets: 1, kick: 1.0, range: 90,
+    spread: 0.005, pellets: 1, kick: 1.0, range: 90, reserve: 18, ammo: '38',
+  },
+  pistol: {
+    id: 'pistol', name: 'ПИСТОЛЕТ', slot: 5, melee: false,
+    damage: 30, headshot: 2.2, rate: 0.2, mag: 12, reload: 1.7,
+    spread: 0.007, pellets: 1, kick: 0.62, range: 80, reserve: 24, ammo: '9mm',
+  },
+  smg: {
+    id: 'smg', name: 'ПП', slot: 6, melee: false,
+    damage: 22, headshot: 1.8, rate: 0.085, mag: 30, reload: 2.2,
+    spread: 0.024, pellets: 1, kick: 0.42, range: 65, reserve: 60, ammo: '9mm',
   },
   shotgun: {
-    id: 'shotgun', name: 'РУЖЬЁ', slot: 3, melee: false,
+    id: 'shotgun', name: 'РУЖЬЁ', slot: 7, melee: false,
     damage: 15, headshot: 2.0, rate: 0.95, mag: 2, reload: 2.4,
-    spread: 0.055, pellets: 9, kick: 1.9, range: 42,
+    spread: 0.055, pellets: 9, kick: 1.9, range: 42, reserve: 6, ammo: '12g',
+  },
+  rifle: {
+    id: 'rifle', name: 'ОХОТНИЧЬЕ РУЖЬЁ', slot: 8, melee: false, scoped: true,
+    damage: 115, headshot: 2.6, rate: 1.2, mag: 5, reload: 2.7,
+    spread: 0.0016, pellets: 1, kick: 2.0, range: 180, reserve: 10, ammo: '308',
   },
 };
+
+/** Порядок слотов в инвентаре. */
+export const WEAPON_ORDER = ['baton', 'knife', 'axe', 'revolver', 'pistol', 'smg', 'shotgun', 'rifle'];
 
 const GUNMETAL = new THREE.MeshStandardMaterial({ color: 0x2c3033, roughness: 0.34, metalness: 0.92 });
 const DARKSTEEL = new THREE.MeshStandardMaterial({ color: 0x1c1f21, roughness: 0.42, metalness: 0.85 });
@@ -235,12 +262,216 @@ function buildShotgun() {
   return { group: g, muzzle, flash, forend };
 }
 
+
+/* ------------------------------------------------------------- меlee */
+
+function buildKnife() {
+  const g = new THREE.Group();
+  // клинок
+  const blade = mesh(rb(0.028, 0.011, 0.17, 0.004), BATTON_STEEL, { pos: [0, 0.012, -0.15] });
+  g.add(blade);
+  const tip = mesh(new THREE.ConeGeometry(0.016, 0.06, 4), BATTON_STEEL, {
+    pos: [0, 0.012, -0.265], rot: [Math.PI / 2, 0, 0],
+  });
+  tip.scale.set(1, 1, 0.34);
+  g.add(tip);
+  // дол (кровосток)
+  g.add(box(0.006, 0.004, 0.12, DARKSTEEL, { pos: [0, 0.019, -0.14], cast: false }));
+  // гарда
+  g.add(box(0.075, 0.014, 0.018, DARKSTEEL, { pos: [0, 0.008, -0.062] }));
+  // рукоять
+  const handle = mesh(rb(0.032, 0.03, 0.13, 0.012), WALNUT, { pos: [0, 0.006, 0.015] });
+  g.add(handle);
+  for (let i = 0; i < 3; i++) {
+    g.add(cyl(0.006, 0.006, 0.036, BRASS, 6, { pos: [0, 0.006, -0.03 + i * 0.035], rot: [0, 0, Math.PI / 2], cast: false }));
+  }
+  g.add(box(0.034, 0.008, 0.016, DARKSTEEL, { pos: [0, 0.006, 0.082] }));
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, muzzle: null };
+}
+
+/** Отдельная модель ножа для броска / подбора. */
+export function makeKnifeMesh() {
+  const g = buildKnife().group.clone();
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+function buildAxe() {
+  const g = new THREE.Group();
+  // топорище
+  const shaft = cyl(0.019, 0.024, 0.56, WALNUT, 10, { pos: [0, 0, -0.16], rot: [Math.PI / 2, 0, 0] });
+  g.add(shaft);
+  for (let i = 0; i < 4; i++) {
+    g.add(cyl(0.026, 0.026, 0.012, DARKSTEEL, 10, { pos: [0, 0, 0.02 - i * 0.04], rot: [Math.PI / 2, 0, 0], cast: false }));
+  }
+  g.add(cyl(0.028, 0.028, 0.05, RUBBER, 10, { pos: [0, 0, 0.09], rot: [Math.PI / 2, 0, 0] }));
+  // обух и клин
+  const head = new THREE.Group();
+  head.position.set(0, 0.01, -0.42);
+  head.add(box(0.05, 0.1, 0.13, DARKSTEEL, { pos: [0, 0, 0] }));
+  const bit = mesh(new THREE.CylinderGeometry(0.012, 0.13, 0.1, 4), BATTON_STEEL, {
+    pos: [0.085, 0, 0], rot: [0, 0, Math.PI / 2],
+  });
+  bit.scale.set(1, 1, 0.32);
+  head.add(bit);
+  head.add(box(0.03, 0.05, 0.03, DARKSTEEL, { pos: [0, -0.06, 0] }));
+  g.add(head);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, muzzle: null };
+}
+
+/* ------------------------------------------------------------- пистолеты */
+
+function buildPistol() {
+  const g = new THREE.Group();
+  // рамка
+  g.add(mesh(rb(0.046, 0.045, 0.2, 0.01), GUNMETAL, { pos: [0, -0.005, -0.01] }));
+  // затвор
+  g.add(mesh(rb(0.052, 0.05, 0.24, 0.008), DARKSTEEL, { pos: [0, 0.042, -0.015] }));
+  for (let i = 0; i < 5; i++) {
+    g.add(box(0.054, 0.006, 0.008, GUNMETAL, { pos: [0, 0.05, 0.055 - i * 0.024], cast: false }));
+  }
+  // ствол
+  g.add(cyl(0.017, 0.017, 0.06, GUNMETAL, 12, { pos: [0, 0.042, -0.16], rot: [Math.PI / 2, 0, 0] }));
+  // прицельные
+  g.add(box(0.008, 0.012, 0.01, GUNMETAL, { pos: [0, 0.075, -0.115], cast: false }));
+  g.add(box(0.036, 0.01, 0.012, GUNMETAL, { pos: [0, 0.073, 0.08], cast: false }));
+  // рукоять
+  const grip = new THREE.Group();
+  grip.position.set(0, -0.06, 0.055);
+  grip.rotation.x = -0.26;
+  grip.add(mesh(rb(0.044, 0.15, 0.062, 0.014), mat('#33322c', { roughness: 0.85 }), { pos: [0, -0.05, 0] }));
+  for (let i = 0; i < 5; i++) {
+    grip.add(box(0.046, 0.004, 0.064, RUBBER, { pos: [0, -0.11 + i * 0.022, 0], cast: false }));
+  }
+  g.add(grip);
+  // скоба и спуск
+  const guard = mesh(new THREE.TorusGeometry(0.032, 0.006, 4, 12, Math.PI * 1.25), GUNMETAL, {
+    pos: [0, -0.035, 0.03], rot: [0, Math.PI / 2, Math.PI * 0.15],
+  });
+  g.add(guard);
+  g.add(box(0.01, 0.032, 0.01, BRASS, { pos: [0, -0.028, 0.03], rot: [0.2, 0, 0], cast: false }));
+  // магазин
+  g.add(box(0.036, 0.02, 0.05, DARKSTEEL, { pos: [0, -0.14, 0.07] }));
+  const flash = muzzleFlash(g, -0.2, 0.3);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.042, -0.2);
+  g.add(muzzle);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, muzzle, flash, slide: null };
+}
+
+function buildSMG() {
+  const g = new THREE.Group();
+  // ствольная коробка
+  g.add(mesh(rb(0.062, 0.085, 0.34, 0.012), GUNMETAL, { pos: [0, 0.02, -0.05] }));
+  g.add(box(0.066, 0.012, 0.3, DARKSTEEL, { pos: [0, 0.068, -0.04] }));
+  // ствол + кожух
+  g.add(cyl(0.016, 0.016, 0.18, DARKSTEEL, 12, { pos: [0, 0.03, -0.3], rot: [Math.PI / 2, 0, 0] }));
+  const shroud = cyl(0.03, 0.03, 0.12, GUNMETAL, 12, { pos: [0, 0.03, -0.26], rot: [Math.PI / 2, 0, 0] });
+  g.add(shroud);
+  for (let i = 0; i < 4; i++) {
+    g.add(box(0.062, 0.012, 0.014, DARKSTEEL, { pos: [0, 0.03, -0.3 + i * 0.026], cast: false }));
+  }
+  g.add(cyl(0.022, 0.022, 0.03, DARKSTEEL, 12, { pos: [0, 0.03, -0.39], rot: [Math.PI / 2, 0, 0] }));
+  // магазин
+  const mag = new THREE.Group();
+  mag.position.set(0, -0.06, -0.09);
+  mag.rotation.x = 0.12;
+  mag.add(mesh(rb(0.036, 0.18, 0.062, 0.008), DARKSTEEL, { pos: [0, -0.06, 0] }));
+  for (let i = 0; i < 6; i++) {
+    mag.add(box(0.038, 0.005, 0.064, GUNMETAL, { pos: [0, -0.12 + i * 0.026, 0], cast: false }));
+  }
+  g.add(mag);
+  // рукоять
+  const grip = new THREE.Group();
+  grip.position.set(0, -0.05, 0.11);
+  grip.rotation.x = -0.3;
+  grip.add(mesh(rb(0.042, 0.14, 0.06, 0.012), mat('#2f2f2a', { roughness: 0.85 }), { pos: [0, -0.05, 0] }));
+  g.add(grip);
+  // приклад
+  const stock = new THREE.Group();
+  stock.position.set(0, 0.02, 0.16);
+  stock.add(cyl(0.012, 0.012, 0.22, DARKSTEEL, 8, { pos: [0, 0, 0.1], rot: [Math.PI / 2, 0, 0] }));
+  stock.add(box(0.05, 0.1, 0.03, DARKSTEEL, { pos: [0, 0, 0.22] }));
+  g.add(stock);
+  // скоба + спуск
+  g.add(box(0.012, 0.06, 0.012, DARKSTEEL, { pos: [0, -0.03, 0.07] }));
+  g.add(box(0.01, 0.032, 0.01, BRASS, { pos: [0, -0.02, 0.06], rot: [0.2, 0, 0], cast: false }));
+  // планка для оптики
+  for (let i = 0; i < 5; i++) {
+    g.add(box(0.04, 0.008, 0.012, DARKSTEEL, { pos: [0, 0.078, -0.16 + i * 0.06], cast: false }));
+  }
+  const flash = muzzleFlash(g, -0.42, 0.4);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.03, -0.42);
+  g.add(muzzle);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, muzzle, flash };
+}
+
+function buildRifle() {
+  const g = new THREE.Group();
+  // ствол
+  g.add(cyl(0.015, 0.017, 0.62, DARKSTEEL, 14, { pos: [0, 0.03, -0.5], rot: [Math.PI / 2, 0, 0] }));
+  g.add(cyl(0.021, 0.021, 0.05, GUNMETAL, 14, { pos: [0, 0.03, -0.8], rot: [Math.PI / 2, 0, 0] }));
+  // колодка/ресивер
+  g.add(mesh(rb(0.062, 0.095, 0.26, 0.012), GUNMETAL, { pos: [0, 0.005, -0.1] }));
+  g.add(box(0.05, 0.02, 0.22, DARKSTEEL, { pos: [0, 0.06, -0.12] }));
+  // затвор с рукояткой
+  const bolt = new THREE.Group();
+  bolt.position.set(0.03, 0.05, -0.02);
+  bolt.add(cyl(0.011, 0.011, 0.09, BATTON_STEEL, 8, { pos: [0.03, 0, 0], rot: [0, 0, Math.PI / 2] }));
+  bolt.add(sphere(0.018, BATTON_STEEL, 8, { pos: [0.08, 0, 0] }));
+  g.add(bolt);
+  // ложе
+  const stock = new THREE.Group();
+  stock.position.set(0, -0.015, 0.04);
+  stock.add(mesh(rb(0.052, 0.09, 0.34, 0.02), WALNUT, { pos: [0, -0.015, 0.22] }));
+  stock.add(mesh(rb(0.058, 0.13, 0.05, 0.016), WALNUT, { pos: [0, -0.03, 0.4] }));
+  stock.add(mesh(rb(0.06, 0.145, 0.02, 0.006), RUBBER, { pos: [0, -0.03, 0.43], cast: false }));
+  g.add(stock);
+  // цевьё
+  const fore = mesh(rb(0.058, 0.07, 0.3, 0.02), WALNUT, { pos: [0, 0.005, -0.42] });
+  g.add(fore);
+  for (let i = 0; i < 5; i++) {
+    g.add(box(0.06, 0.006, 0.006, DARKSTEEL, { pos: [0, 0.04, -0.52 + i * 0.05], cast: false }));
+  }
+  // магазин
+  g.add(box(0.04, 0.05, 0.07, DARKSTEEL, { pos: [0, -0.06, -0.12] }));
+  // оптика
+  const scope = new THREE.Group();
+  scope.position.set(0, 0.105, -0.12);
+  scope.add(cyl(0.026, 0.026, 0.24, DARKSTEEL, 14, { pos: [0, 0, 0], rot: [Math.PI / 2, 0, 0] }));
+  scope.add(cyl(0.032, 0.032, 0.04, GUNMETAL, 14, { pos: [0, 0, -0.13], rot: [Math.PI / 2, 0, 0] }));
+  scope.add(cyl(0.03, 0.03, 0.04, GUNMETAL, 14, { pos: [0, 0, 0.12], rot: [Math.PI / 2, 0, 0] }));
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.026, 14), new THREE.MeshStandardMaterial({
+    color: 0x9fd4dd, roughness: 0.05, metalness: 0.6, emissive: 0x1a3540, emissiveIntensity: 0.6,
+  }));
+  lens.position.set(0, 0, -0.152);
+  lens.rotation.y = Math.PI;
+  scope.add(lens);
+  for (const sz of [-0.07, 0.07]) {
+    scope.add(box(0.03, 0.03, 0.03, DARKSTEEL, { pos: [0, -0.035, sz], cast: false }));
+  }
+  g.add(scope);
+  // сошки-ремень
+  g.add(box(0.02, 0.02, 0.1, RUBBER, { pos: [0.045, -0.02, 0.12], cast: false }));
+  const flash = muzzleFlash(g, -0.82, 0.5);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.03, -0.82);
+  g.add(muzzle);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group: g, muzzle, flash, bolt };
+}
+
 export class Weapon {
   constructor(id) {
     this.id = id;
     this.def = WEAPON_DEFS[id];
     this.ammo = this.def.mag ?? 0;
-    this.reserve = id === 'revolver' ? 18 : id === 'shotgun' ? 6 : 0;
+    this.reserve = this.def.reserve ?? 0;
     this.cooldown = 0;
     this.reloading = 0;
     this.flashTime = 0;
@@ -249,8 +480,13 @@ export class Weapon {
 
     let built;
     if (id === 'baton') built = buildBaton();
+    else if (id === 'knife') built = buildKnife();
+    else if (id === 'axe') built = buildAxe();
     else if (id === 'revolver') built = buildRevolver();
+    else if (id === 'pistol') built = buildPistol();
+    else if (id === 'smg') built = buildSMG();
     else if (id === 'shotgun') built = buildShotgun();
+    else if (id === 'rifle') built = buildRifle();
     else built = { group: new THREE.Group(), muzzle: null };
 
     this.group = built.group;

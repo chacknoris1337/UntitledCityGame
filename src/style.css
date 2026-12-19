@@ -141,23 +141,26 @@ canvas#game { position: absolute; inset: 0; width: 100%; height: 100%; display: 
 
 .weapons {
   position: absolute; right: 26px; bottom: 26px;
-  display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+  display: flex; flex-direction: column; gap: 3px; align-items: flex-end;
 }
 .wslot {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 8px;
   background: linear-gradient(90deg, rgba(16,15,12,.35), rgba(16,15,12,.86));
   border-right: 2px solid transparent;
-  padding: 5px 10px 5px 14px; min-width: 190px;
+  padding: 3px 9px 3px 12px; min-width: 172px;
   justify-content: flex-end; opacity: .72;
   transition: opacity .18s ease, border-color .18s ease, transform .18s ease;
 }
+.wslot.locked { opacity: .34; }
+.wslot.locked .wname { color: rgba(233,220,194,.55); }
+.wslot.locked .wammo { color: rgba(233,220,194,.45); }
 .wslot.active { opacity: 1; border-right-color: var(--amber); transform: translateX(-4px); }
-.wslot .wname { font-size: 12px; letter-spacing: .1em; color: #efe6d1; }
+.wslot .wname { font-size: 11px; letter-spacing: .09em; color: #efe6d1; }
 .wslot .wkey {
   font-size: 9px; width: 17px; height: 17px; display: grid; place-items: center;
   border: 1px solid rgba(233,220,194,.35); color: rgba(233,220,194,.7);
 }
-.wslot .wammo { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--amber); min-width: 38px; text-align: right; }
+.wslot .wammo { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--amber); min-width: 38px; text-align: right; }
 .wslot .wammo.dry { color: #d0603a; }
 
 .ammo {
@@ -308,3 +311,50 @@ canvas#game { position: absolute; inset: 0; width: 100%; height: 100%; display: 
   #ammoMag { font-size: 26px; }
   .wslot { min-width: 140px; }
 }
+
+
+/* ------------------------------------------------------------- магазин */
+.shop-card {
+  width: min(880px, calc(100vw - 48px));
+  max-height: calc(100vh - 64px);
+  display: flex; flex-direction: column;
+  background: linear-gradient(180deg, rgba(26,24,19,.98), rgba(16,15,12,.99));
+  border: 1px solid rgba(233,220,194,.18);
+  box-shadow: 0 30px 80px rgba(0,0,0,.6);
+  padding: 22px 26px 18px;
+}
+.shop-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+.shop-kicker { font-size: 10px; letter-spacing: .22em; color: rgba(233,220,194,.5); }
+.shop-head h2 { margin: 4px 0 0; font-size: 26px; letter-spacing: .06em; color: #f4ecd9; font-weight: 800; }
+.shop-head-right { display: flex; align-items: center; gap: 16px; }
+.shop-money { font-size: 22px; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; }
+.shop-close {
+  font: inherit; font-size: 10px; letter-spacing: .16em; cursor: pointer;
+  background: transparent; color: rgba(233,220,194,.75);
+  border: 1px solid rgba(233,220,194,.3); padding: 7px 12px;
+}
+.shop-close:hover { color: #f4ecd9; border-color: var(--amber); }
+.shop-list { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.shop-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  font: inherit; text-align: left; cursor: pointer;
+  background: rgba(38,35,28,.6); border: 1px solid rgba(233,220,194,.12);
+  border-left: 3px solid rgba(217,174,68,.55);
+  color: #f0e7d2; padding: 11px 14px;
+  transition: background .15s ease, border-color .15s ease, transform .12s ease;
+}
+.shop-item:hover { background: rgba(56,50,38,.75); border-color: rgba(217,174,68,.5); transform: translateX(2px); }
+.shop-item-name { font-size: 13px; letter-spacing: .1em; font-weight: 700; }
+.shop-item-sub { font-size: 11px; color: rgba(233,220,194,.55); margin-top: 2px; }
+.shop-item-buy { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
+.shop-price { font-size: 16px; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; }
+.shop-cta { font-size: 9px; letter-spacing: .18em; padding: 6px 10px; border: 1px solid rgba(233,220,194,.28); }
+.shop-item.poor .shop-price { color: #c2664a; }
+.shop-item.poor .shop-cta { border-color: rgba(194,102,74,.4); color: #c2664a; }
+.shop-item.owned { opacity: .55; border-left-color: rgba(120,160,110,.5); }
+.shop-item.owned .shop-cta { border-color: rgba(120,160,110,.5); color: #8fbf80; }
+.shop-tip {
+  margin-top: 12px; font-size: 12px; color: var(--amber); opacity: 0; transition: opacity .2s ease; min-height: 16px;
+}
+.shop-tip.show { opacity: 1; }
+.shop-tip.bad { color: #d0603a; }

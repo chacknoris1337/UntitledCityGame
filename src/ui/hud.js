@@ -1,10 +1,11 @@
 import { clamp } from '../core/utils.js';
+import { WEAPON_ORDER, WEAPON_DEFS } from '../weapons/weapons.js';
 
-const SLOT_DATA = [
-  { key: '1', name: 'БИТА', weapon: 'baton' },
-  { key: '2', name: 'РЕВОЛЬВЕР', weapon: 'revolver' },
-  { key: '3', name: 'РУЖЬЁ', weapon: 'shotgun' },
-];
+const SLOT_DATA = WEAPON_ORDER.map((id, i) => ({
+  key: String(i + 1),
+  name: WEAPON_DEFS[id].name,
+  weapon: id,
+}));
 
 export class HUD {
   constructor(game) {
@@ -139,8 +140,10 @@ export class HUD {
       const active = i === p.current;
       s.el.classList.toggle('active', active);
       const weapon = p.weapons[i];
+      const owned = p.owns ? p.owns(weapon.id) : true;
+      s.el.classList.toggle('locked', !owned);
       let text = '—';
-      if (!weapon.isMelee) {
+      if (owned && !weapon.isMelee) {
         text = weapon.reloading > 0 ? '…' : `${weapon.ammo} · ${weapon.reserve}`;
       }
       if (text !== this.lastAmmoText[i]) {

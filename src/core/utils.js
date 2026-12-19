@@ -83,7 +83,22 @@ export function group(x = 0, y = 0, z = 0) {
 export function resolveCircle(pos, radius, boxes, bodyMinY = 0, bodyMaxY = 1.8) {
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
+    if (b.disabled) continue;
     if (bodyMaxY <= b.minY + 0.02 || bodyMinY >= b.maxY - 0.02) continue;
+    if (b.shape === 'circle') {
+      const dxc = pos.x - b.x;
+      const dzc = pos.z - b.z;
+      const dc = Math.hypot(dxc, dzc);
+      const rr = radius + b.r;
+      if (dc > rr) continue;
+      if (dc > 1e-5) {
+        pos.x = b.x + (dxc / dc) * rr;
+        pos.z = b.z + (dzc / dc) * rr;
+      } else {
+        pos.x = b.x + rr;
+      }
+      continue;
+    }
     const cx = clamp(pos.x, b.minX, b.maxX);
     const cz = clamp(pos.z, b.minZ, b.maxZ);
     const dx = pos.x - cx;
