@@ -281,8 +281,17 @@ export class NPC {
     this.position.z += (dz / dist) * this.speed * dt;
   }
 
+  canSee(player) {
+    if (!this.world?.segmentBlocked) return true;
+    const eye = this.position.clone();
+    eye.y = 1.55;
+    const chest = player.position.clone();
+    chest.y = player.crouching ? 1.0 : 1.3;
+    return !this.world.segmentBlocked(eye, chest, 0.05);
+  }
+
   updateBandit(dt, player, distPlayer, playerAlive) {
-    const aggro = distPlayer < 30 && playerAlive;
+    const aggro = distPlayer < 30 && playerAlive && this.canSee(player);
     if (aggro) {
       this.state = 'hostile';
       this.aiming = true;
@@ -320,6 +329,10 @@ export class NPC {
 
   shootAt(player) {
     const game = this.game;
+    if (!this.canSee(player)) {
+      this.shootTimer = rand(0.4, 0.9);
+      return;
+    }
     if (this.weapon.ammo <= 0) {
       this.weapon.ammo = this.weapon.magSize;
     }

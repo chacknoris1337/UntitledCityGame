@@ -31,6 +31,9 @@ export class Humanoid {
     this.backpack = cfg.backpack ?? rng.chance(0.18);
     this.scale = cfg.scale ?? rng.range(0.92, 1.06);
     this.bandit = !!cfg.bandit;
+    this.jacket = cfg.jacket ?? null;
+    this.tee = cfg.tee ?? null;
+    this.shades = !!cfg.shades;
 
     const skinMat = mat(this.skin, { roughness: 0.72 });
     const shirtMat = mat(this.shirt, { roughness: 0.88 });
@@ -38,6 +41,9 @@ export class Humanoid {
     const shoeMat = mat(this.shoes, { roughness: 0.7 });
     const hairMat = mat(this.hair, { roughness: 0.85 });
     const hatMat = mat(this.hatColor, { roughness: 0.82 });
+    const jacketMat = this.jacket ? mat(this.jacket, { roughness: 0.82 }) : shirtMat;
+    const teeMat = this.tee ? mat(this.tee, { roughness: 0.9 }) : shirtMat;
+    this.outerMat = jacketMat;
 
     this.root = new THREE.Group();          // feet at origin, faces +Z
     this.body = new THREE.Group();          // used for falling / lean
@@ -74,19 +80,47 @@ export class Humanoid {
     this.torso = torso;
     const chest = new THREE.Mesh(
       roundedBox(this.female ? 0.4 : 0.45, 0.58, this.female ? 0.26 : 0.3, 0.09, 3),
-      shirtMat
+      jacketMat
     );
     chest.position.y = 0.3;
     chest.castShadow = true;
     chest.receiveShadow = true;
     torso.add(chest);
+    // футболка под курткой: видна на груди и полоской снизу
+    if (this.tee && this.jacket) {
+      // майка видна только в вырезе куртки
+      // вырез куртки: майка видна трапецией — шире у ворота, уже к поясу
+      const panelGeo = new THREE.CylinderGeometry(0.088, 0.05, 0.42, 4, 1);
+      panelGeo.rotateY(Math.PI / 4);
+      const panel = new THREE.Mesh(panelGeo, teeMat);
+      panel.scale.z = 0.42;
+      panel.position.set(0, 0.4, 0.142);
+      panel.castShadow = false;
+      torso.add(panel);
+      const neckTee = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.104, 0.045, 12), teeMat);
+      neckTee.position.y = 0.628;
+      neckTee.castShadow = false;
+      torso.add(neckTee);
+      for (const sx of [-1, 1]) {
+        const lapel = new THREE.Mesh(roundedBox(0.115, 0.44, 0.045, 0.018), jacketMat);
+        lapel.position.set(sx * 0.145, 0.36, 0.128);
+        lapel.rotation.z = sx * 0.16;
+        lapel.castShadow = false;
+        torso.add(lapel);
+      }
+      // воротник куртки
+      const jCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.135, 0.06, 12), jacketMat);
+      jCollar.position.y = 0.6;
+      jCollar.castShadow = false;
+      torso.add(jCollar);
+    }
     // shirt hem
-    const hem = new THREE.Mesh(roundedBox(this.female ? 0.41 : 0.46, 0.12, this.female ? 0.27 : 0.31, 0.05), shirtMat);
+    const hem = new THREE.Mesh(roundedBox(this.female ? 0.41 : 0.46, 0.12, this.female ? 0.27 : 0.31, 0.05), this.jacket ? jacketMat : teeMat);
     hem.position.y = 0.04;
     hem.castShadow = false;
     torso.add(hem);
     // collar
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 0.07, 10), shirtMat);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 0.07, 10), this.jacket ? jacketMat : teeMat);
     collar.position.y = 0.62;
     collar.castShadow = false;
     torso.add(collar);
@@ -146,6 +180,23 @@ export class Humanoid {
       eye.position.set(sx * 0.043, 0.025, 0.105);
       head.add(eye);
     }
+    // солнцезащитные очки
+    if (this.shades) {
+      const lensMat = mat('#14171b', { roughness: 0.16, metalness: 0.55 });
+      const lens = new THREE.Mesh(roundedBox(0.175, 0.05, 0.026, 0.012), lensMat);
+      lens.position.set(0, 0.026, 0.114);
+      lens.castShadow = false;
+      head.add(lens);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.01, 0.01), lensMat);
+      bridge.position.set(0, 0.05, 0.108);
+      head.add(bridge);
+      for (const sx of [-1, 1]) {
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.01, 0.1), lensMat);
+        temple.position.set(sx * 0.1, 0.032, 0.06);
+        head.add(temple);
+      }
+    }
+
     // brows
     for (const sx of [-1, 1]) {
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.015), hairMat);
@@ -158,11 +209,26 @@ export class Humanoid {
       head.add(beard);
     }
     // hair
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.131, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    hairCap.scale.set(0.96, 1.05, 1.02);
-    hairCap.position.y = 0.012;
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.131, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.36), hairMat);
+    hairCap.scale.set(0.99, 1.02, 1.03);
+    hairCap.position.y = 0.016;
     hairCap.rotation.y = 0.3;
+    hairCap.castShadow = false;
     head.add(hairCap);
+    // затылок
+    const nape = new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+    nape.scale.set(0.99, 1.03, 1.0);
+    nape.rotation.x = 0.5;
+    nape.position.set(0, -0.012, -0.03);
+    nape.castShadow = false;
+    head.add(nape);
+    // виски
+    for (const sx of [-1, 1]) {
+      const templeHair = new THREE.Mesh(roundedBox(0.03, 0.09, 0.1, 0.012), hairMat);
+      templeHair.position.set(sx * 0.108, 0.02, -0.015);
+      templeHair.castShadow = false;
+      head.add(templeHair);
+    }
     if (this.female) {
       const backHair = new THREE.Mesh(roundedBox(0.2, 0.3, 0.12, 0.06), hairMat);
       backHair.position.set(0, -0.12, -0.09);
@@ -240,13 +306,14 @@ export class Humanoid {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * (this.female ? 0.235 : 0.265), 0.54, 0);
     this.torso.add(shoulder);
-    const sleeveMat = this.longSleeves ? shirtMat : skinMat;
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 8), this.longSleeves ? shirtMat : skinMat);
+    const outer = this.outerMat ?? shirtMat;
+    const sleeveMat = this.longSleeves ? outer : skinMat;
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 8), sleeveMat);
     upper.position.y = -0.13;
     upper.castShadow = true;
     shoulder.add(upper);
     // shoulder cap for a tailored look
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), shirtMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), outer);
     cap.position.y = -0.02;
     cap.scale.set(1, 0.9, 1);
     cap.castShadow = false;
