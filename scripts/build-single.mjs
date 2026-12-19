@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Собирает игру в один автономный HTML-файл: HollowCreek.html.
+ * Собирает игру в один автономный HTML-файл: DannyOmen.html.
  *
  * Внутри — весь JS-бандл и CSS, вшитые прямо в разметку, поэтому файл
  * открывается двойным кликом (протокол file://) без сервера и без Node.
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const root = process.cwd();
 const outDir = join(root, 'dist-single');
-const target = join(root, 'HollowCreek.html');
+const target = join(root, 'DannyOmen.html');
 
 console.log('• vite build → dist-single');
 execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', 'dist-single', '--emptyOutDir'], {
@@ -47,4 +47,4 @@ writeFileSync(target, html);
 rmSync(outDir, { recursive: true, force: true });
 
 const kb = (statSync(target).size / 1024).toFixed(0);
-console.log(`✓ HollowCreek.html — ${kb} kB (один файл, без внешних зависимостей)`);
+console.log(`✓ DannyOmen.html — ${kb} kB (один файл, без внешних зависимостей)`);
