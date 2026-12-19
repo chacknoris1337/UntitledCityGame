@@ -4,7 +4,18 @@
 
 ![Меню](docs/screenshots/menu.png)
 
-## Запуск
+## Запуск без консоли: один файл
+
+Скачайте **[HollowCreek.html](HollowCreek.html)** и откройте двойным кликом — игра запустится прямо из файла (`file://`), без Node, npm и локального сервера. Внутри один HTML: разметка, все стили и весь JS-бандл (≈730 kB).
+
+Пересобрать этот файл после правок в коде:
+
+```bash
+npm install
+npm run build:single   # → HollowCreek.html в корне
+```
+
+## Запуск через npm
 
 ```bash
 npm install
@@ -63,6 +74,8 @@ src/weapons/          описания оружия и модели
 src/systems/effects.js пулы частиц, декали, трассеры
 src/ui/               HUD и миникарта
 scripts/smoke.mjs     headless-тест игровой логики (без браузера)
+HollowCreek.html      игра в одном файле (генерируется, открывается двойным кликом)
+scripts/build-single.mjs сборка этого файла: vite build + инлайн JS/CSS
 scripts/shot.mjs      снимок меню в headless Chromium
 scripts/qa.mjs        серия снимков игровых сцен (QA визуала)
 ```

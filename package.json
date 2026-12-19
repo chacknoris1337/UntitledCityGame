@@ -1,12 +1,13 @@
 {
   "name": "hollow-creek",
   "version": "1.0.0",
-  "description": "Hollow Creek \u2014 3D open-world rural suburb game for the browser (Three.js)",
+  "description": "Hollow Creek — 3D open-world rural suburb game for the browser (Three.js)",
   "main": "index.js",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173"
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "build:single": "node scripts/build-single.mjs"
   },
   "repository": {
     "type": "git",
