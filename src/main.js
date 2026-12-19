@@ -14,6 +14,8 @@ import { ProjectileManager } from './systems/projectiles.js';
 import { Shop } from './ui/shop.js';
 import { PoliceManager } from './entities/police.js';
 import { Destruction } from './systems/destruction.js';
+import { Cutscene } from './systems/cutscene.js';
+import { Director } from './story/director.js';
 import { rand } from './core/utils.js';
 
 const OBJECTIVE_DEFS = [
@@ -122,11 +124,15 @@ class Game {
     this.cameraCtrl.yaw = 0;
     this.setLoading(88, 'развешиваем указатели…');
     await nextFrame();
-    this.setupObjectives();
+    this.objectives = [];
+    this.objectiveIndex = 0;
     this.setupPickups();
     this.setupObjectiveMarker();
     this.minimap = new Minimap(document.getElementById('minimap'), this.world);
     this.shop = new Shop(this);
+    this.cinematic = false;
+    this.cutscene = new Cutscene(this);
+    this.director = new Director(this);
     this.setLoading(100, 'готово');
     await nextFrame();
     document.getElementById('loading').classList.add('done');
@@ -284,6 +290,7 @@ class Game {
     this.cameraCtrl.yaw = this.player.yaw;
     this.cameraCtrl.pitch = -0.16;
     this.hud.setObjective(this.getObjective(), 0);
+    this.director?.start(0);
     this.canvas.requestPointerLock?.();
     this.input.enabled = true;
     this.clock.getDelta();
@@ -354,6 +361,12 @@ class Game {
   onNpcHurt() {}
 
   onNpcKilled(npc) {
+    this.director?.onKill(npc);
+    if (npc.storyTag) {
+      // сюжетные враги: деньги не капают, чтобы не сбивать ритм сцен
+      this.audio.cashPickup();
+      return;
+    }
     if (npc.isBandit) {
       this.player.addMoney(60);
       this.hud.toast('+$60 · головорез', 'good');
@@ -636,6 +649,23 @@ class Game {
       this.input.endFrame();
       return;
     }
+    if (this.cinematic && this.state === 'playing') {
+      // катсцена: мир живёт, но герой не слушается клавиш
+      this.elapsed += dt;
+      this.worldMinutes += dt * 0.7;
+      this.cutscene.update(dt);
+      this.player.update(dt, NULL_INPUT, this.cameraCtrl);
+      this.npcManager.update(dt, this.player);
+      this.vehicleManager.update(dt, this.player);
+      this.police.update(dt);
+      this.projectiles.update(dt);
+      this.destruction.update(dt);
+      this.effects.update(dt);
+      this.world.updateSun(this.player.position);
+      this.renderer.render(this.scene, this.camera);
+      this.input.endFrame();
+      return;
+    }
     if (this.state === 'menu') {
       this.updateMenu(dt);
       this.renderer.render(this.scene, this.camera);
@@ -674,7 +704,7 @@ class Game {
     this.police.update(dt);
     this.cameraCtrl.update(dt, this.player, this.effects);
 
-    this.updateObjectives(dt);
+    this.director.update(dt);
     this.updatePickups(dt);
     this.updateInteractions();
     this.projectiles.update(dt);

@@ -307,14 +307,22 @@ export class Player {
     }
     this.vy -= 22 * dt;
     this.position.y += this.vy * dt;
-    if (this.position.y <= 0) {
+    const groundY = this.world.groundHeightAt
+      ? this.world.groundHeightAt(this.position.x, this.position.z, this.position.y)
+      : 0;
+    this.groundY = groundY;
+    if (this.position.y <= groundY) {
       if (!this.grounded && this.vy < -5) {
         this.game.audio.footstep(true);
         this.game.effects.dust.emit(this.position, new THREE.Vector3(0, 1, 0), { life: 0.5 });
       }
-      this.position.y = 0;
+      this.position.y = groundY;
       this.vy = 0;
       this.grounded = true;
+    } else if (this.grounded && this.position.y - groundY < 0.06) {
+      // плавный шаг на ступеньку (крыльцо, пол в доме)
+      this.position.y = groundY;
+      this.vy = 0;
     } else {
       this.grounded = false;
     }

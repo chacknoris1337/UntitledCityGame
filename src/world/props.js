@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MATS, signTexture, sidingMaterial, shingleMaterial, stripeTexture } from './materials.js';
 import { box, cyl, sphere, mesh, mat, rand, pick, makeRng, blobShadow } from '../core/utils.js';
+import { buildInterior, addPlatform } from './interiors.js';
 
 export const PROXY_MAT = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -14,6 +15,8 @@ export function createCtx(group) {
     minimap: [],
     interactables: [],
     lights: [],
+    platforms: [],
+    interiors: [],
   };
 }
 
@@ -262,8 +265,13 @@ export function buildHouse(ctx, o) {
   // foundation + walls
   g.add(box(w + 0.35, 0.5, d + 0.35, MATS.concrete, { pos: [0, 0.25, 0] }));
   const siding = sidingMaterial(wall, Math.max(1, w / 2.6), Math.max(1, wallH / 2.4));
-  const walls = box(w, wallH, d, siding, { pos: [0, 0.5 + wallH / 2, 0] });
-  g.add(walls);
+  buildInterior(g, ctx, {
+    kind: 'house', x, z, rotY, w, d, h: wallH, y0: 0.5,
+    wallMat: siding, doorX: 0, doorW: 1.75, doorH: 2.25,
+    seed: o.seed ?? 1,
+    floorMat: mat('#8a6a48', { roughness: 0.85 }),
+    ceilMat: mat('#ded6c4', { roughness: 0.95 }),
+  });
   // corner trim
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     g.add(box(0.16, wallH, 0.16, MATS.trim, { pos: [sx * (w / 2 - 0.02), 0.5 + wallH / 2, sz * (d / 2 - 0.02)] }));
@@ -306,7 +314,6 @@ export function buildHouse(ctx, o) {
 
   // front door + porch
   const doorX = 0;
-  doorUnit(g, { x: doorX, z: d / 2 + 0.06, color: rng.pick(['#5a3d2b', '#3d4a3a', '#6b3a2c', '#2f3d4a']), glassDoor: rng.chance(0.4) });
   const porchW = 4.6, porchD = 1.9;
   g.add(box(porchW, 0.26, porchD, MATS.concrete, { pos: [0, 0.13, d / 2 + porchD / 2 + 0.05] }));
   g.add(box(porchW + 0.2, 0.1, porchD + 0.1, MATS.trim, { pos: [0, 0.3, d / 2 + porchD / 2 + 0.05] }));
@@ -400,9 +407,9 @@ export function buildHouse(ctx, o) {
   g.add(blobShadow(1.3, 0.22).translateX(treeSide * (w / 2 + 2.4)).translateZ(fenceZ + 1.2));
 
   // register world footprint
-  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, wallH + 0.5, 0, x, z, rotY, 'house');
   const p = toWorld(0, 0, x, z, rotY);
-  blocker(ctx, g, w, wallH + roofH + 0.6, d, 0, (wallH + roofH + 0.6) / 2, 0);
+  // крыльцо — площадка, чтобы шагнуть в дом
+  addPlatform(ctx, x, z, rotY, 0, d / 2 + porchD / 2 + 0.05, porchW, porchD, 0.3);
   ctx.minimap.push({ x: p.x, z: p.z, w: w + 0.4, d: d + 0.4, color: '#8d7256', rotY });
   return g;
 }
@@ -569,7 +576,13 @@ export function buildStore(ctx, o) {
   ctx.group.add(g);
 
   g.add(box(w + 0.5, 0.4, d + 0.5, MATS.concrete, { pos: [0, 0.2, 0] }));
-  g.add(box(w, h, d, sidingMaterial('#cfc3a8', 5, 2), { pos: [0, 0.4 + h / 2, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'store', x, z, rotY, w, d, h, y0: 0.4,
+    wallMat: sidingMaterial('#cfc3a8', 5, 2),
+    doorX: 0, doorW: 2.25, doorH: 2.5, glassDoor: true, doorColor: '#3a4a3f',
+    floorMat: mat('#b8a684', { roughness: 0.7 }),
+    ceiling: true,
+  });
   // parapet
   g.add(box(w + 0.4, 0.7, 0.4, MATS.brick, { pos: [0, 0.4 + h + 0.2, d / 2 + 0.05] }));
   g.add(box(w + 0.4, 0.5, 0.35, MATS.brick, { pos: [0, 0.4 + h + 0.1, -d / 2 - 0.05] }));
@@ -583,11 +596,6 @@ export function buildStore(ctx, o) {
     g.add(box(paneW, 2.1, 0.12, MATS.trim, { pos: [sx * 3.7, 1.95, d / 2 + 0.02] }));
     g.add(box(paneW - 0.24, 1.9, 0.08, MATS.glass, { pos: [sx * 3.7, 1.95, d / 2 + 0.06], cast: false }));
     g.add(box(0.06, 1.9, 0.1, MATS.trim, { pos: [sx * 3.7, 1.95, d / 2 + 0.12], cast: false }));
-  }
-  // double doors
-  for (const sx of [-1, 1]) {
-    g.add(box(0.08, 2.2, 0.12, MATS.trim, { pos: [sx * 0.55, 1.5, d / 2 + 0.02] }));
-    g.add(box(1.0, 2.0, 0.06, MATS.glass, { pos: [sx * 0.05, 1.45, d / 2 + 0.07], cast: false }));
   }
   g.add(box(2.4, 0.2, 0.2, MATS.trim, { pos: [0, 2.8, d / 2 + 0.05] }));
 
@@ -640,8 +648,6 @@ export function buildStore(ctx, o) {
     g.add(box(0.8, 0.8, 0.5, MATS.metal, { pos: [-w / 2 + 2.2 + i * 2.4, h + 0.1, -2.2] }));
   }
 
-  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.8, 0, x, z, rotY, 'store');
-  blocker(ctx, g, w + 0.4, h + 0.8, d + 0.4, 0, (h + 0.8) / 2, 0);
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#a0573a', x, z, rotY);
   const door = toWorld(0, d / 2 + 1.4, x, z, rotY);
   ctx.interactables.push({ type: 'store', x: door.x, z: door.z, radius: 2.6, label: 'Магазин Марлоу' });
@@ -662,8 +668,12 @@ export function buildDiner(ctx, o) {
   ctx.group.add(g);
 
   g.add(box(w + 0.5, 0.35, d + 0.5, MATS.concrete, { pos: [0, 0.17, 0] }));
-  g.add(box(w, 1.1, d, mat('#2f4a46', { roughness: 0.5, metalness: 0.25 }), { pos: [0, 0.85, 0] }));
-  g.add(box(w, h - 1.1, d, mat('#e4dcc7', { roughness: 0.7 }), { pos: [0, 0.35 + (h - 1.1) / 2 + 0.5, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'diner', x, z, rotY, w, d, h, y0: 0.35,
+    wallMat: mat('#e4dcc7', { roughness: 0.7 }),
+    doorX: 2.6, doorW: 1.95, doorH: 2.3, glassDoor: true, doorColor: '#31504b',
+    floorMat: mat('#c8b89a', { roughness: 0.75 }),
+  });
   g.add(box(w + 0.5, 0.5, d + 0.5, mat('#9e3f31', { roughness: 0.75 }), { pos: [0, 0.35 + h + 0.15, 0] }));
   // rounded diner roof highlight
   g.add(box(w + 0.2, 0.16, d + 1.2, MATS.chrome, { pos: [0, h + 1.35, 0.3] }));
@@ -679,8 +689,6 @@ export function buildDiner(ctx, o) {
       g.add(box(0.06, 1.35, 1.85, MATS.glassLit, { pos: [sx * (w / 2 + 0.06), 2.0, -2 + i * 3], cast: false }));
     }
   }
-  // door
-  doorUnit(g, { x: 2.6, z: d / 2 + 0.07, color: '#31504b', glassDoor: true });
   // entrance canopy + neon
   g.add(box(4.2, 0.15, 2.0, mat('#9e3f31', { roughness: 0.8 }), { pos: [2.2, 3.2, d / 2 + 1.0], rot: [0.12, 0, 0] }));
   const neonMat = new THREE.MeshBasicMaterial({ color: 0xff6b4a });
@@ -717,8 +725,7 @@ export function buildDiner(ctx, o) {
     g.add(sphere(0.06, new THREE.MeshBasicMaterial({ color: 0xffdca0 }), 6, { pos: [-4 + i * 1.35, 3.35, d / 2 + 2.2], cast: false }));
   }
 
-  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 1, 0, x, z, rotY, 'diner');
-  blocker(ctx, g, w + 0.4, h + 1.2, d + 0.4, 0, (h + 1.2) / 2, 0);
+
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#b4552f', x, z, rotY);
   const door = toWorld(2.6, d / 2 + 1.3, x, z, rotY);
   ctx.interactables.push({ type: 'diner', x: door.x, z: door.z, radius: 2.4, label: 'Закусочная Рози' });
@@ -811,15 +818,18 @@ export function buildClinic(ctx, o) {
   g.position.set(x, 0, z);
   g.rotation.y = rotY;
   ctx.group.add(g);
-  g.add(box(w + 0.3, 0.9, d + 0.3, MATS.brick, { pos: [0, 0.45, 0] }));
-  g.add(box(w, h, d, MATS.brick, { pos: [0, 0.4 + h / 2, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'clinic', x, z, rotY, w, d, h, y0: 0.4,
+    wallMat: MATS.brick, doorX: 0, doorW: 1.95, doorH: 2.3, glassDoor: true, doorColor: '#3b5a63',
+    floorMat: mat('#cfd6d2', { roughness: 0.6 }),
+  });
   g.add(box(w + 0.6, 0.35, d + 0.6, MATS.trim, { pos: [0, 0.4 + h + 0.1, 0] }));
   // entrance portico
   g.add(box(4.6, 0.25, 2.6, MATS.trim, { pos: [0, 3.3, d / 2 + 1.2] }));
   for (const sx of [-1, 1]) {
     g.add(cyl(0.14, 0.14, 3.2, MATS.trim, 8, { pos: [sx * 2.0, 1.6, d / 2 + 2.2] }));
   }
-  doorUnit(g, { x: 0, z: d / 2 + 0.07, color: '#3b5a63', glassDoor: true });
+
   for (const sx of [-1, 1]) {
     windowUnit(g, { x: sx * 3.2, y: 2.1, z: d / 2 + 0.06, w: 1.3, h: 1.4, lit: true });
   }
@@ -847,8 +857,7 @@ export function buildClinic(ctx, o) {
     b.position.set(sx * 3.4, 0.55, d / 2 + 2.4);
     g.add(b);
   }
-  addCollider(ctx, 0, 0, w + 0.1, d + 0.1, h + 0.5, 0, x, z, rotY, 'clinic');
-  blocker(ctx, g, w + 0.3, h + 0.6, d + 0.3, 0, (h + 0.6) / 2, 0);
+
   addMinimap(ctx, 0, 0, w + 0.4, d + 0.4, '#b8a78d', x, z, rotY);
   const door = toWorld(0, d / 2 + 1.4, x, z, rotY);
   ctx.interactables.push({ type: 'clinic', x: door.x, z: door.z, radius: 2.5, label: 'Клиника' });
@@ -1335,7 +1344,11 @@ export function buildGunShop(ctx, o) {
   ctx.group.add(g);
 
   g.add(box(w + 0.6, 0.36, d + 0.6, MATS.concrete, { pos: [0, 0.18, 0] }));
-  g.add(box(w, h, d, MATS.brick, { pos: [0, 0.36 + h / 2, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'gunshop', x, z, rotY, w, d, h, y0: 0.36,
+    wallMat: MATS.brick, doorX: 0, doorW: 1.95, doorH: 2.35, doorColor: '#4a3a2a',
+    floorMat: mat('#6a5a44', { roughness: 0.8 }),
+  });
   // parapet + flat roof
   g.add(box(w + 0.5, 0.55, d + 0.5, mat('#6f6154', { roughness: 0.9 }), { pos: [0, 0.36 + h + 0.2, 0] }));
   g.add(box(w - 1.2, 0.9, d - 1.2, MATS.darkMetal, { pos: [0, 0.36 + h + 0.7, 0] }));
@@ -1384,8 +1397,7 @@ export function buildGunShop(ctx, o) {
   const crate = box(0.9, 0.8, 0.9, MATS.wood, { pos: [w / 2 - 1.2, 0.4, d / 2 + 1.4] });
   g.add(crate);
 
-  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.9, 0, x, z, rotY, 'gunshop');
-  blocker(ctx, g, w + 0.4, h + 0.9, d + 0.4, 0, (h + 0.9) / 2, 0);
+
   addMinimap(ctx, 0, 0, w + 0.5, d + 0.5, '#7a3a2a', x, z, rotY);
   const door = toWorld(0, d / 2 + 1.5, x, z, rotY);
   ctx.interactables.push({ type: 'gunshop', x: door.x, z: door.z, radius: 2.8, label: 'Оружейный магазин' });
@@ -1403,7 +1415,12 @@ export function buildPoliceStation(ctx, o) {
   ctx.group.add(g);
 
   g.add(box(w + 0.8, 0.4, d + 0.8, MATS.concrete, { pos: [0, 0.2, 0] }));
-  g.add(box(w, h, d, sidingMaterial('#cfc6b2', 6, 2), { pos: [0, 0.4 + h / 2, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'police', x, z, rotY, w, d, h, y0: 0.4,
+    wallMat: sidingMaterial('#cfc6b2', 6, 2),
+    doorX: 0, doorW: 2.1, doorH: 2.4, glassDoor: true, doorColor: '#1f2c3a',
+    floorMat: mat('#b0a48c', { roughness: 0.75 }),
+  });
   // roof with gable
   g.add(box(w + 1.0, 0.35, d + 1.0, mat('#4c5157', { roughness: 0.85 }), { pos: [0, 0.4 + h + 0.15, 0] }));
   const roof = mesh(new THREE.CylinderGeometry(0.01, (d + 1.0) * 0.72, 2.2, 4, 1), mat('#3f4a52', { roughness: 0.8 }), {
@@ -1420,8 +1437,7 @@ export function buildPoliceStation(ctx, o) {
     }
   }
   // entrance with steps and columns
-  g.add(box(2.6, 2.4, 0.18, MATS.darkWood, { pos: [0, 1.6, d / 2 + 0.02] }));
-  g.add(box(1.9, 1.0, 0.08, MATS.glassLit, { pos: [0, 2.1, d / 2 + 0.12], cast: false }));
+  g.add(box(1.9, 1.0, 0.08, MATS.glassLit, { pos: [0, 2.75, d / 2 + 0.12], cast: false }));
   for (const sx of [-1, 1]) {
     g.add(cyl(0.16, 0.16, 3.3, MATS.trim, 10, { pos: [sx * 2.1, 1.85, d / 2 + 0.9] }));
   }
@@ -1458,8 +1474,7 @@ export function buildPoliceStation(ctx, o) {
     g.add(box(0.12, 0.02, 4.6, mat('#e6e1d2', { roughness: 0.8 }), { pos: [-4 + i * 4, 0.075, d / 2 + 6.4], cast: false }));
   }
 
-  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 1.2, 0, x, z, rotY, 'police');
-  blocker(ctx, g, w + 0.6, h + 1.2, d + 0.6, 0, (h + 1.2) / 2, 0);
+
   addMinimap(ctx, 0, 0, w + 0.7, d + 0.7, '#3d5a7a', x, z, rotY);
   ctx.shootingRange = { x, z };
   return g;
@@ -1478,7 +1493,12 @@ export function buildWarehouse(ctx, o) {
   const wallMat = mat(o.color ?? '#8d9296', { roughness: 0.7, metalness: 0.35 });
   const ribMat = mat('#6f7478', { roughness: 0.7, metalness: 0.4 });
   g.add(box(w + 0.8, 0.35, d + 0.8, MATS.concrete, { pos: [0, 0.17, 0] }));
-  g.add(box(w, h, d, wallMat, { pos: [0, 0.35 + h / 2, 0] }));
+  buildInterior(g, ctx, {
+    kind: 'warehouse', x, z, rotY, w, d, h, y0: 0.35,
+    wallMat, doorX: w * 0.28, doorW: 1.5, doorH: 2.2, doorColor: '#4a5054',
+    floorMat: mat('#7f8078', { roughness: 0.9 }),
+    lamps: 3,
+  });
   // corrugated ribs
   const ribs = Math.floor(w / 1.1);
   for (let i = 0; i < ribs; i++) {
@@ -1493,7 +1513,6 @@ export function buildWarehouse(ctx, o) {
     g.add(box(w * 0.42, 0.06, 0.06, ribMat, { pos: [-w * 0.18, 0.6 + i * 0.55, d / 2 + 0.24], cast: false }));
   }
   // man door + windows
-  g.add(box(1.1, 2.2, 0.16, MATS.darkMetal, { pos: [w * 0.28, 1.45, d / 2 + 0.1] }));
   for (let i = 0; i < 3; i++) {
     g.add(box(1.6, 0.8, 0.12, MATS.glass, { pos: [-w * 0.34 + i * 2.4, h - 0.6, d / 2 + 0.08], cast: false }));
   }
@@ -1503,8 +1522,7 @@ export function buildWarehouse(ctx, o) {
   }
   g.add(cyl(0.14, 0.14, h * 0.8, MATS.darkMetal, 8, { pos: [-w / 2 - 0.16, h * 0.42, -d / 2 + 0.6] }));
 
-  addCollider(ctx, 0, 0, w + 0.12, d + 0.12, h + 0.6, 0, x, z, rotY, 'warehouse');
-  blocker(ctx, g, w + 0.6, h + 0.6, d + 0.6, 0, (h + 0.6) / 2, 0);
+
   addMinimap(ctx, 0, 0, w + 0.7, d + 0.7, '#6b7076', x, z, rotY);
   return g;
 }

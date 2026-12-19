@@ -16,6 +16,12 @@ export class HUD {
       wanted: document.getElementById('wanted'),
       clock: document.getElementById('clock'),
       objective: document.getElementById('objective'),
+      subtitle: document.getElementById('subtitle'),
+      subSpeaker: document.getElementById('subtitleSpeaker'),
+      subText: document.getElementById('subtitleText'),
+      banner: document.getElementById('mission-banner'),
+      bannerTitle: document.getElementById('mbTitle'),
+      bannerKicker: document.getElementById('mbKicker'),
       crosshair: document.getElementById('crosshair'),
       hitmarker: document.getElementById('hitmarker'),
       hpfill: document.getElementById('hpfill'),
@@ -38,6 +44,8 @@ export class HUD {
     this.lastWanted = -1;
     this.promptText = '';
     this.objectiveKey = '';
+    this.subTimer = 0;
+    this.bannerTimer = 0;
     this.hitTimer = null;
     this.vignetteTimer = null;
     this.buildWeapons();
@@ -91,6 +99,27 @@ export class HUD {
     }, 2600);
   }
 
+  /** Короткая реплика поверх игры (радио, окрик, мысль героя). */
+  say(speaker, text, time = 3.6) {
+    this.el.subSpeaker.textContent = speaker ?? '';
+    this.el.subText.textContent = text ?? '';
+    this.el.subtitle.classList.add('show');
+    this.subTimer = time;
+  }
+
+  clearSay() {
+    this.subTimer = 0;
+    this.el.subtitle.classList.remove('show');
+  }
+
+  /** Баннер с названием миссии. */
+  missionBanner(title, kicker = 'МИССИЯ', time = 3.4) {
+    this.el.bannerTitle.textContent = title ?? '';
+    this.el.bannerKicker.textContent = kicker;
+    this.el.banner.classList.add('show');
+    this.bannerTimer = time;
+  }
+
   setObjective(obj, distance) {
     const key = obj ? obj.id + '|' + Math.round(distance ?? 0) : 'free';
     if (key === this.objectiveKey) return;
@@ -108,6 +137,14 @@ export class HUD {
   }
 
   update(dt) {
+    if (this.subTimer > 0) {
+      this.subTimer -= dt;
+      if (this.subTimer <= 0) this.el.subtitle.classList.remove('show');
+    }
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.el.banner.classList.remove('show');
+    }
     const p = this.game.player;
     const hpPct = clamp(p.health / p.maxHealth, 0, 1) * 100;
     this.el.hpfill.style.width = hpPct + '%';
