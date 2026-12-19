@@ -243,6 +243,54 @@ export class NPC {
     return { dist, see: this.canSee(player) };
   }
 
+  /** Ближайшее укрытие (за коллайдером от угрозы). */
+  findCover(threatX, threatZ, maxDist = 16) {
+    let best = null;
+    let bestScore = Infinity;
+    for (const c of this.world.colliders) {
+      if (c.disabled || c.kind === 'bounds' || c.kind === 'road') continue;
+      if (c.maxY - c.minY < 1.1) continue;
+      const cx = (c.minX + c.maxX) / 2;
+      const cz = (c.minZ + c.maxZ) / 2;
+      const d = Math.hypot(cx - this.position.x, cz - this.position.z);
+      if (d > maxDist || d < 1.2) continue;
+      const half = Math.max(c.maxX - c.minX, c.maxZ - c.minZ) * 0.5 + 0.7;
+      const ax = cx - threatX;
+      const az = cz - threatZ;
+      const al = Math.hypot(ax, az) || 1;
+      const px = cx + (ax / al) * half;
+      const pz = cz + (az / al) * half;
+      // точка должна быть ближе к нам, чем опасность
+      const toMe = Math.hypot(px - this.position.x, pz - this.position.z);
+      const score = toMe + d * 0.35;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: px, z: pz, col: c };
+      }
+    }
+    return best;
+  }
+
+  /** Двигаться к укрытию; true, если ещё не дошли. */
+  moveToCover(dt, speed = 3.2) {
+    const c = this.cover;
+    if (!c) return false;
+    const dx = c.x - this.position.x;
+    const dz = c.z - this.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.6) {
+      this.speed = damp(this.speed, 0, 8, dt);
+      this.state = 'cover';
+      return true;
+    }
+    this.targetYaw = Math.atan2(dx, dz);
+    this.speed = damp(this.speed, speed, 6, dt);
+    this.position.x += (dx / d) * this.speed * dt;
+    this.position.z += (dz / d) * this.speed * dt;
+    this.state = 'cover';
+    return true;
+  }
+
   update(dt, player) {
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.panicCooldown = Math.max(0, this.panicCooldown - dt);
@@ -469,6 +517,23 @@ export class NPC {
       this.position.x += (-dz / d) * strafe * dt;
       this.position.z += (dx / d) * strafe * dt;
 
+      // раненые ищут укрытие, пока перезаряжаются
+      const needsCover = (this.weapon && this.weapon.ammo <= 0) || this.health < this.maxHealth * 0.45;
+      if (needsCover) {
+        if (!this.cover || Math.random() < dt * 0.6) {
+          this.cover = this.findCover(player.position.x, player.position.z);
+          this.coverTimer = 4;
+        }
+        if (this.cover && this.moveToCover(dt, 3.6)) {
+          if (this.weapon && this.weapon.ammo <= 0 && !this.weapon.reloading) this.weapon.reload();
+          if (this.coverTimer > 0) this.coverTimer -= dt;
+          if (this.coverTimer <= 0) this.cover = null;
+          return;
+        }
+      } else if (this.cover && this.state === 'cover') {
+        this.cover = null;
+      }
+
       this.shootTimer -= dt;
       if (this.shootTimer <= 0 && this.weapon) {
         if (this.weapon.ammo <= 0) {
@@ -564,6 +629,7 @@ export class NPC {
         this.position.z += (dx / d) * strafe * dt;
       }
       this.aiming = true;
+      if (this.weapon && this.weapon.ammo <= 0 && !this.weapon.reloading) this.weapon.reload();
       this.shootTimer -= dt;
       if (this.shootTimer <= 0) {
         this.shootTimer = rand(0.7, 1.7);
