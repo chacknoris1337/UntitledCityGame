@@ -32,17 +32,17 @@ export const WEAPON_DEFS = {
     spread: 0.007, pellets: 1, kick: 0.62, range: 80, reserve: 24, ammo: '9mm',
   },
   smg: {
-    id: 'smg', name: 'ПП', slot: 6, melee: false,
+    id: 'smg', name: 'ПП', slot: 6, melee: false, twoHanded: true,
     damage: 22, headshot: 1.8, rate: 0.085, mag: 30, reload: 2.2,
     spread: 0.024, pellets: 1, kick: 0.42, range: 65, reserve: 60, ammo: '9mm',
   },
   shotgun: {
-    id: 'shotgun', name: 'РУЖЬЁ', slot: 7, melee: false,
+    id: 'shotgun', name: 'РУЖЬЁ', slot: 7, melee: false, twoHanded: true,
     damage: 15, headshot: 2.0, rate: 0.95, mag: 2, reload: 2.4,
     spread: 0.055, pellets: 9, kick: 1.9, range: 42, reserve: 6, ammo: '12g',
   },
   rifle: {
-    id: 'rifle', name: 'ОХОТНИЧЬЕ РУЖЬЁ', slot: 8, melee: false, scoped: true,
+    id: 'rifle', name: 'ОХОТНИЧЬЕ РУЖЬЁ', slot: 8, melee: false, scoped: true, twoHanded: true,
     damage: 115, headshot: 2.6, rate: 1.2, mag: 5, reload: 2.7,
     spread: 0.0016, pellets: 1, kick: 2.0, range: 180, reserve: 10, ammo: '308',
   },
@@ -497,6 +497,7 @@ export class Weapon {
   }
 
   get isMelee() { return !!this.def.melee; }
+  get isTwoHanded() { return !!this.def.twoHanded; }
   get magSize() { return this.def.mag ?? 0; }
 
   reload() {

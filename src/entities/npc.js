@@ -72,7 +72,8 @@ export class NPC {
     this.radius = 0.36;
     this.panicCooldown = 0;
     this.fovCos = this.isCop ? -0.2 : this.isBandit ? 0.05 : 0.35;
-    this.sightRange = this.isCop ? 62 : this.isBandit ? 42 : 26;
+    this.sightRange = this.isCop ? 42 : this.isBandit ? 32 : 24;
+    this.shootRange = this.isCop ? 30 : this.isBandit ? 26 : 0;
     this.route = null;
     this.routeIndex = 0;
     this.routeDir = 1;
@@ -93,7 +94,8 @@ export class NPC {
       this.searchTimer = 0;
       this.aiming = false;
       this.fovCos = -0.2;
-      this.sightRange = 62;
+      this.sightRange = this.rank === 'sheriff' ? 38 : this.mounted ? 46 : 42;
+      this.shootRange = this.rank === 'sheriff' ? 26 : this.mounted ? 34 : 30;
       this.seedPhase = rand(0, 6.28);
       this.reloadTimer = 0;
     }
@@ -352,6 +354,10 @@ export class NPC {
       headYaw: this.headYaw,
       recoil: 0,
       fallSide: this.fallSide,
+      crouching: false,
+      reloading: !!this.weapon && this.weapon.reloading > 0,
+      twoHanded: !!this.weapon && this.weapon.isTwoHanded,
+      hurt: this.hurtT > 0 ? 1 : 0,
     });
 
     if (this.horse) this.syncHorse(dt);
@@ -681,6 +687,15 @@ export class NPC {
       }
       return;
     }
+    const game = this.game;
+    const inCar = !!player.vehicle;
+    const targetPos = inCar ? player.vehicle.position : player.position;
+    const dist = Math.hypot(targetPos.x - this.position.x, targetPos.z - this.position.z);
+    // дальше своей дистанции огня не бьём вообще
+    if (dist > this.shootRange) {
+      this.shootTimer = rand(0.35, 0.8);
+      return;
+    }
     if (!this.canSee(player)) {
       this.shootTimer = rand(0.4, 0.9);
       return;
@@ -689,40 +704,56 @@ export class NPC {
     w.flashTime = 0.05;
     w.cooldown = w.def.rate;
     this.rig.setRecoil?.(1);
-    const game = this.game;
     const from = new THREE.Vector3();
     w.worldMuzzle(from);
-    const inCar = !!player.vehicle;
-    const target = (inCar ? player.vehicle.position : player.position).clone();
+    const target = targetPos.clone();
     target.y = inCar ? 1.0 : player.crouching ? 1.0 : 1.35;
     const spread = this.mounted ? 0.55 : this.rank === 'sheriff' ? 0.5 : 0.35;
     target.x += rand(-spread, spread);
     target.y += rand(-spread * 0.6, spread * 0.6);
     target.z += rand(-spread, spread);
     const dir = target.clone().sub(from).normalize();
-    const ray = new THREE.Raycaster(from, dir, 0.2, 80);
+
+    // стены и укрытия: сначала физика коллайдеров, потом меши
+    const wallDist = game.world.raycastColliders?.(from, dir, this.shootRange + 6) ?? null;
+    const ray = new THREE.Raycaster(from, dir, 0.2, this.shootRange + 6);
     ray.camera = game.camera;
     const hits = ray.intersectObjects([...game.world.shootables, player.rig.root, ...(inCar ? [player.vehicle.group] : [])], true);
-    let end = from.clone().addScaledVector(dir, 70);
+
+    let end = from.clone().addScaledVector(dir, this.shootRange + 2);
+    let blockedByWall = false;
+    if (wallDist !== null && wallDist < from.distanceTo(end)) {
+      end = from.clone().addScaledVector(dir, Math.max(0.2, wallDist - 0.05));
+      blockedByWall = true;
+    }
     if (hits.length) {
       const h = hits[0];
-      end = h.point.clone();
-      if (this.isPlayerHit(h.object, player)) {
-        const dmg = (this.rank === 'sheriff' ? rand(9, 15) : rand(5, 10)) * (this.mounted ? 1.15 : 1);
-        player.takeDamage(dmg, this.position);
-        game.effects.bloodBurst(h.point, dir, 5);
-      } else if (inCar && findUserChain(h.object, 'vehicle') === player.vehicle) {
-        player.takeDamage(rand(2, 5), this.position);
-        game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0), 'metal');
+      const hitDist = from.distanceTo(h.point);
+      if (blockedByWall && wallDist < hitDist - 0.05) {
+        // пуля ушла в стену — урона нет
+        game.effects.impact(end, dir.clone().negate(), 'stone');
       } else {
-        game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0));
-        const weak = h.object.userData?.weak;
-        if (weak) game.destruction.hit(weak, 10, h.point, dir);
+        end = h.point.clone();
+        if (this.isPlayerHit(h.object, player)) {
+          const dmg = (this.rank === 'sheriff' ? rand(9, 15) : rand(5, 10)) * (this.mounted ? 1.15 : 1);
+          player.takeDamage(dmg, this.position);
+          game.effects.bloodBurst(h.point, dir, 5);
+        } else if (inCar && findUserChain(h.object, 'vehicle') === player.vehicle) {
+          player.takeDamage(rand(2, 5), this.position);
+          game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0), 'metal');
+        } else {
+          game.effects.impact(h.point, h.face?.normal ?? new THREE.Vector3(0, 1, 0));
+          const weak = h.object.userData?.weak;
+          if (weak) game.destruction.hit(weak, 10, h.point, dir);
+        }
       }
+    } else if (blockedByWall) {
+      game.effects.impact(end, dir.clone().negate(), 'stone');
     }
     game.effects.tracer(from, end, 0x9fd2ff);
     game.audio.gunshot(w.id);
   }
+
 
   shootAt(player) {
     this.shootAtPlayer(player);
