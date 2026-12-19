@@ -1003,6 +1003,81 @@ export class World {
    * Проверка линии видимости по коллайдерам (стены, заборы, дома).
    * Дешевле, чем рейкаст по мешам: используется бандитами перед выстрелом.
    */
+  /** Дистанция до ближайшего препятствия вдоль луча (для пуль и трассеров). */
+  raycastColliders(origin, dir, maxDist = 120, pad = 0.05) {
+    const cols = this.colliders ?? [];
+    let best = maxDist;
+    let hit = false;
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.maxY < 0.6) continue;
+      if (c.shape === 'circle') {
+        const ox = origin.x - c.x;
+        const oz = origin.z - c.z;
+        const a = dir.x * dir.x + dir.z * dir.z;
+        if (a < 1e-8) continue;
+        const b = 2 * (ox * dir.x + oz * dir.z);
+        const r = c.r + pad;
+        const cc = ox * ox + oz * oz - r * r;
+        const disc = b * b - 4 * a * cc;
+        if (disc < 0) continue;
+        const t = (-b - Math.sqrt(disc)) / (2 * a);
+        if (t <= 0 || t >= best) continue;
+        const y = origin.y + dir.y * t;
+        if (y < c.minY - pad || y > c.maxY + pad) continue;
+        best = t;
+        hit = true;
+        continue;
+      }
+      let t0 = 0;
+      let t1 = best;
+      let ok = true;
+      // x
+      if (Math.abs(dir.x) < 1e-8) {
+        if (origin.x < c.minX - pad || origin.x > c.maxX + pad) ok = false;
+      } else {
+        let ta = (c.minX - pad - origin.x) / dir.x;
+        let tb = (c.maxX + pad - origin.x) / dir.x;
+        if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+        if (ta > t0) t0 = ta;
+        if (tb < t1) t1 = tb;
+        if (t0 > t1) ok = false;
+      }
+      // y
+      if (ok) {
+        if (Math.abs(dir.y) < 1e-8) {
+          if (origin.y < c.minY - pad || origin.y > c.maxY + pad) ok = false;
+        } else {
+          let ta = (c.minY - pad - origin.y) / dir.y;
+          let tb = (c.maxY + pad - origin.y) / dir.y;
+          if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+          if (ta > t0) t0 = ta;
+          if (tb < t1) t1 = tb;
+          if (t0 > t1) ok = false;
+        }
+      }
+      // z
+      if (ok) {
+        if (Math.abs(dir.z) < 1e-8) {
+          if (origin.z < c.minZ - pad || origin.z > c.maxZ + pad) ok = false;
+        } else {
+          let ta = (c.minZ - pad - origin.z) / dir.z;
+          let tb = (c.maxZ + pad - origin.z) / dir.z;
+          if (ta > tb) { const tmp = ta; ta = tb; tb = tmp; }
+          if (ta > t0) t0 = ta;
+          if (tb < t1) t1 = tb;
+          if (t0 > t1) ok = false;
+        }
+      }
+      if (!ok) continue;
+      if (t0 > 0 && t0 < best) {
+        best = t0;
+        hit = true;
+      }
+    }
+    return hit ? best : null;
+  }
+
   segmentBlocked(a, b, pad = 0.1) {
     const colliders = this.colliders ?? [];
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;

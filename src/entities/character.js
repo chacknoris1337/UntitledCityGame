@@ -387,128 +387,245 @@ export class Humanoid {
     const aiming = !!s.aiming;
     const crouch = !!s.crouching;
     const deadTarget = s.dead ? 1 : 0;
+    const airborne = !!s.airborne && !mountPose && !s.dead;
+    const reloading = !!s.reloading && !mountPose && !airborne;
+    const twoHanded = !!s.twoHanded && aiming;
+    const hurt = clamp(s.hurt ?? 0, 0, 1);
 
+    // ---- плавные переходы между состояниями
     this.aimBlend = damp(this.aimBlend, aiming ? 1 : 0, 12, dt);
     this.crouchBlend = damp(this.crouchBlend, crouch ? 1 : 0, 10, dt);
-    this.moveBlend = damp(this.moveBlend, clamp(speed / 4.2, 0, 1), 7, dt);
+    this.moveBlend = damp(this.moveBlend, clamp(speed / 4.4, 0, 1), 7, dt);
+    this.runBlend = damp(this.runBlend ?? 0, clamp((speed - 3.1) / 3.4, 0, 1), 6, dt);
+    this.airBlend = damp(this.airBlend ?? 0, airborne ? 1 : 0, 10, dt);
+    this.reloadBlend = damp(this.reloadBlend ?? 0, reloading ? 1 : 0, 9, dt);
+    this.twoHandBlend = damp(this.twoHandBlend ?? 0, twoHanded ? 1 : 0, 9, dt);
+    this.hurtBlend = damp(this.hurtBlend ?? 0, hurt, 14, dt);
     this.deadBlend = damp(this.deadBlend, deadTarget, 5.5, dt);
     this.meleeT = s.melee ?? -1;
     this.recoil = damp(this.recoil, 0, 9, dt);
 
+    // ---- улёгся: фиксированная поза
     if (this.deadBlend > 0.985 && s.dead) {
-      // settled ragdoll-ish pose
-      this.body.rotation.z = damp(this.body.rotation.z, (s.fallSide ?? 1) * 1.45, 4, dt);
+      const side = s.fallSide ?? 1;
+      this.body.rotation.z = damp(this.body.rotation.z, side * 1.45, 4, dt);
       this.body.rotation.x = damp(this.body.rotation.x, 0.12, 4, dt);
       this.body.position.y = damp(this.body.position.y, 0.12, 4, dt);
       this.hips.position.y = damp(this.hips.position.y, 0.86, 4, dt);
-      this.torso.rotation.x = 0.05;
-      this.shoulderL.shoulder.rotation.z = damp(this.shoulderL.shoulder.rotation.z, -1.3, 4, dt);
-      this.shoulderR.shoulder.rotation.z = damp(this.shoulderR.shoulder.rotation.z, 1.2, 4, dt);
+      this.hips.position.x = damp(this.hips.position.x, 0, 4, dt);
+      this.hips.rotation.z = damp(this.hips.rotation.z, 0, 4, dt);
+      this.hips.rotation.y = damp(this.hips.rotation.y, 0, 4, dt);
+      this.torso.rotation.x = damp(this.torso.rotation.x, 0.05, 4, dt);
+      this.torso.rotation.y = damp(this.torso.rotation.y, 0, 4, dt);
+      this.torso.rotation.z = damp(this.torso.rotation.z, 0, 4, dt);
+      this.head.rotation.y = damp(this.head.rotation.y, side * 0.55, 4, dt);
+      this.head.rotation.x = damp(this.head.rotation.x, -0.12, 4, dt);
+      this.head.rotation.z = damp(this.head.rotation.z, side * 0.15, 4, dt);
+      this.shoulderL.shoulder.rotation.x = damp(this.shoulderL.shoulder.rotation.x, 0.1, 4, dt);
+      this.shoulderL.shoulder.rotation.z = damp(this.shoulderL.shoulder.rotation.z, -1.25, 4, dt);
+      this.shoulderL.elbow.rotation.x = damp(this.shoulderL.elbow.rotation.x, -0.25, 4, dt);
+      this.shoulderR.shoulder.rotation.x = damp(this.shoulderR.shoulder.rotation.x, -0.2, 4, dt);
+      this.shoulderR.shoulder.rotation.z = damp(this.shoulderR.shoulder.rotation.z, 1.15, 4, dt);
+      this.shoulderR.elbow.rotation.x = damp(this.shoulderR.elbow.rotation.x, -0.35, 4, dt);
+      this.hipL.hip.rotation.x = damp(this.hipL.hip.rotation.x, 0.16, 4, dt);
+      this.hipR.hip.rotation.x = damp(this.hipR.hip.rotation.x, -0.22, 4, dt);
+      this.hipL.knee.rotation.x = damp(this.hipL.knee.rotation.x, 0.3, 4, dt);
+      this.hipR.knee.rotation.x = damp(this.hipR.knee.rotation.x, 0.12, 4, dt);
       return;
     }
 
-    const movement = this.moveBlend;
-    const run = clamp((speed - 3.4) / 3.2, 0, 1);
-    const crouchAmt = this.crouchBlend;
     const aim = this.aimBlend;
+    const crouchAmt = this.crouchBlend;
+    const air = this.airBlend;
+    const rel = this.reloadBlend;
+    const twoHand = this.twoHandBlend;
+    const hurtAmt = this.hurtBlend;
+    const run = this.runBlend;
+    const fall = clamp(-(s.vy ?? 0) / 8, 0, 1);           // 1 — падаем вниз
+    const movement = this.moveBlend * (1 - 0.72 * aim) * (1 - air);
+    const idleAmt = clamp(1 - this.moveBlend * 2.4, 0, 1) * (1 - air * 0.7);
 
-    if (speed > 0.15) this.phase += dt * (3.0 + speed * 1.45);
-    else this.phase += dt * 0.8;
+    // ---- фаза шага
+    if (movement > 0.02) this.phase += dt * (3.05 + speed * 1.45 + run * 1.15);
+    else this.phase += dt * 0.5;
+    const breathe = Math.sin(this.time * 1.5);
 
-    const swingAmp = (0.22 + 0.5 * movement) * (1 - 0.5 * crouchAmt);
+    // ---- замах / удар ближним боем
+    let meleeWind = 0;
+    let meleeStrike = 0;
+    if (this.meleeT >= 0) {
+      const t = clamp(this.meleeT, 0, 1);
+      meleeWind = clamp(t / 0.32, 0, 1);
+      meleeStrike = clamp((t - 0.32) / 0.4, 0, 1);
+      meleeStrike *= meleeStrike;
+    }
+
+    // ===================================================== таз
+    const swingAmp = (0.18 + 0.5 * movement) * (1 + 0.22 * run) * (1 - 0.42 * crouchAmt);
     const legL = Math.sin(this.phase) * swingAmp;
     const legR = Math.sin(this.phase + Math.PI) * swingAmp;
 
-    // --- hips / torso ---
-    const targetHipY = 0.9 - 0.25 * crouchAmt + Math.abs(Math.sin(this.phase)) * 0.035 * movement;
-    this.hips.position.y = damp(this.hips.position.y, targetHipY, 14, dt);
-    this.hips.rotation.y = damp(this.hips.rotation.y, Math.sin(this.phase) * 0.09 * movement, 12, dt);
+    const bob = (Math.abs(Math.sin(this.phase)) * 0.043 + 0.007) * movement;
+    const hipY = 0.9 - 0.3 * crouchAmt + bob - 0.05 * aim + 0.045 * air + breathe * 0.004 * idleAmt;
+    this.hips.position.y = damp(this.hips.position.y, hipY, 16, dt);
 
-    let torsoX = 0.04 + 0.1 * movement * run + 0.2 * crouchAmt + Math.sin(this.time * 1.8) * 0.012;
-    torsoX -= this.recoil * 0.08;
+    const weightShift = Math.sin(this.time * 0.62) * 0.022 * idleAmt;
+    const sideSway = Math.sin(this.phase) * 0.026 * movement;
+    this.hips.position.x = damp(this.hips.position.x, weightShift + sideSway, 10, dt);
+    this.hips.rotation.z = damp(
+      this.hips.rotation.z,
+      -(weightShift + sideSway) * 1.3 - 0.08 * crouchAmt + 0.05 * air,
+      11, dt,
+    );
+    const hipYaw = Math.sin(this.phase) * 0.11 * movement
+      + 0.12 * aim + Math.sin(this.time * 0.4) * 0.03 * idleAmt;
+    this.hips.rotation.y = damp(this.hips.rotation.y, hipYaw, 12, dt);
+
+    // ===================================================== корпус
+    let torsoX = 0.03
+      + 0.17 * movement * run
+      + 0.2 * crouchAmt
+      + 0.07 * aim
+      + 0.14 * air
+      + 0.06 * rel
+      + breathe * 0.013 * idleAmt
+      + hurtAmt * 0.16;
+    torsoX -= this.recoil * 0.09;
     if (s.dead) torsoX += 0.4 * this.deadBlend;
-    this.torso.rotation.x = damp(this.torso.rotation.x, torsoX, 12, dt);
-    const torsoTwist = Math.sin(this.phase) * 0.12 * movement * (1 - aim * 0.7);
-    this.torso.rotation.y = damp(this.torso.rotation.y, torsoTwist - (s.melee !== undefined && s.melee >= 0 ? 0.3 : 0), 14, dt);
 
-    // --- legs ---
-    const kneeLift = 0.75 + 0.35 * crouchAmt;
-    this.hipL.hip.rotation.x = damp(this.hipL.hip.rotation.x, -legL + crouchAmt * 0.55, 16, dt);
-    this.hipR.hip.rotation.x = damp(this.hipR.hip.rotation.x, -legR + crouchAmt * 0.55, 16, dt);
+    let torsoY = -Math.sin(this.phase) * 0.15 * movement * (1 - 0.75 * aim)
+      - 0.15 * aim
+      + 0.12 * rel
+      + meleeWind * 0.42 - meleeStrike * 0.72;
+    const torsoZ = -Math.sin(this.phase) * 0.035 * movement + 0.06 * hurtAmt - 0.04 * (1 - aim) * rel;
+    this.torso.rotation.x = damp(this.torso.rotation.x, torsoX, 12, dt);
+    this.torso.rotation.y = damp(this.torso.rotation.y, torsoY, 14, dt);
+    this.torso.rotation.z = damp(this.torso.rotation.z, torsoZ, 12, dt);
+
+    // ===================================================== ноги
+    const kneeLift = 0.82 + 0.55 * run + 0.3 * crouchAmt;
+    let hipXL = -legL + crouchAmt * 0.75 + 0.07 * aim - 0.03 * rel;
+    let hipXR = -legR + crouchAmt * 0.75 - 0.05 * aim + 0.02 * rel;
+    // в прыжке поджимаем ноги, на приземлении вытягиваем
+    hipXL += air * (-0.5 + 0.34 * fall);
+    hipXR += air * (-0.16 + 0.14 * fall);
+
     if (mountPose) {
-      // посадка верхом: колени вперёд и в стороны
       this.hips.position.y = 0.9;
       for (const [leg, side] of [[this.hipL, -1], [this.hipR, 1]]) {
         leg.hip.rotation.x = damp(leg.hip.rotation.x, -1.32, 14, dt);
         leg.hip.rotation.z = damp(leg.hip.rotation.z, side * 0.48, 14, dt);
         leg.knee.rotation.x = damp(leg.knee.rotation.x, 1.5, 14, dt);
+        leg.ankle.rotation.x = damp(leg.ankle.rotation.x, -0.15, 14, dt);
       }
-      this.head.rotation.x = damp(this.head.rotation.x, 0.05, 8, dt);
+      this.head.rotation.x = damp(this.head.rotation.x, 0.03, 8, dt);
+    } else {
+      this.hipL.hip.rotation.x = damp(this.hipL.hip.rotation.x, hipXL, 16, dt);
+      this.hipR.hip.rotation.x = damp(this.hipR.hip.rotation.x, hipXR, 16, dt);
+      const kneeL = Math.max(0, Math.sin(this.phase + 0.9)) * swingAmp * kneeLift * 1.9
+        + crouchAmt * 1.0 + air * (0.7 + 0.45 * fall);
+      const kneeR = Math.max(0, Math.sin(this.phase + 0.9 + Math.PI)) * swingAmp * kneeLift * 1.9
+        + crouchAmt * 1.0 + air * (0.95 - 0.3 * fall);
+      this.hipL.knee.rotation.x = damp(this.hipL.knee.rotation.x, kneeL, 16, dt);
+      this.hipR.knee.rotation.x = damp(this.hipR.knee.rotation.x, kneeR, 16, dt);
+      const ankleL = -Math.max(-0.25, legL) * 0.75 - 0.22 * air * fall - 0.12 * crouchAmt;
+      const ankleR = -Math.max(-0.25, legR) * 0.75 - 0.28 * air * fall - 0.12 * crouchAmt;
+      this.hipL.ankle.rotation.x = damp(this.hipL.ankle.rotation.x, ankleL, 14, dt);
+      this.hipR.ankle.rotation.x = damp(this.hipR.ankle.rotation.x, ankleR, 14, dt);
     }
-    this.hipL.knee.rotation.x = damp(
-      this.hipL.knee.rotation.x,
-      Math.max(0, Math.sin(this.phase + 0.9)) * swingAmp * kneeLift * 1.8 + crouchAmt * 1.0,
-      16, dt
-    );
-    this.hipR.knee.rotation.x = damp(
-      this.hipR.knee.rotation.x,
-      Math.max(0, Math.sin(this.phase + 0.9 + Math.PI)) * swingAmp * kneeLift * 1.8 + crouchAmt * 1.0,
-      16, dt
-    );
-    this.hipL.ankle.rotation.x = damp(this.hipL.ankle.rotation.x, -Math.max(-0.25, legL) * 0.6, 14, dt);
-    this.hipR.ankle.rotation.x = damp(this.hipR.ankle.rotation.x, -Math.max(-0.25, legR) * 0.6, 14, dt);
 
-    // --- arms ---
-    const swing = Math.sin(this.phase) * 0.45 * movement;
-    const shLRestX = swing + 0.02;
-    const shRRestX = -swing * 0.4 - 0.3;
-    const shLRestZ = 0.06;
-    const shRRestZ = -0.07;
-    const elbowRestL = -0.16 - 0.25 * movement * run;
-    const elbowRestR = -0.85;
+    // ===================================================== руки
+    const swing = Math.sin(this.phase) * (0.42 + 0.22 * run) * movement;
+    let shLX = swing + 0.03;
+    let shLZ = 0.07 + 0.03 * run;
+    let elLX = -0.18 - 0.3 * movement * run;
+    let shRX = -swing * 0.85 - 0.4;
+    let shRZ = -0.08;
+    let elRX = -0.8 - 0.2 * run;
 
-    // aim pose targets
-    let shLX = lerp(shLRestX, -1.15, aim);
-    let shLZ = lerp(shLRestZ, 0.32, aim);
-    let elLX = lerp(elbowRestL, -1.0, aim);
-    let shRX = lerp(shRRestX, -1.48, aim);
-    let shRZ = lerp(shRRestZ, -0.16, aim);
-    let elRX = lerp(elbowRestR, -0.2, aim);
+    // мирное покачивание
+    shLX += breathe * 0.02 * idleAmt;
+    shRX += breathe * 0.015 * idleAmt;
 
-    // melee overrides the right arm
+    // --- стойка прицеливания
+    if (aim > 0.001) {
+      const shRXAim = -1.46 - 0.05 * breathe + this.recoil * 0.3;
+      const shRZAim = -0.06;
+      const elRXAim = -0.06;
+      const shLXAim = lerp(-0.98, -1.26, twoHand);
+      const shLZAim = lerp(0.24, 0.1, twoHand);
+      const elLXAim = lerp(-1.22, -0.95, twoHand);
+      shRX = lerp(shRX, shRXAim, aim);
+      shRZ = lerp(shRZ, shRZAim, aim);
+      elRX = lerp(elRX, elRXAim, aim);
+      shLX = lerp(shLX, shLXAim, aim);
+      shLZ = lerp(shLZ, shLZAim, aim);
+      elLX = lerp(elLX, elLXAim, aim);
+    }
+
+    // --- перезарядка: левая рука уходит к магазину
+    if (rel > 0.001) {
+      shLX = lerp(shLX, -0.62, rel);
+      shLZ = lerp(shLZ, 0.3, rel);
+      elLX = lerp(elLX, -1.45, rel);
+      shRX = lerp(shRX, -0.95, rel);
+      elRX = lerp(elRX, -0.6, rel);
+    }
+
+    // --- прыжок: руки в стороны
+    shLX += air * 0.4;
+    shLZ += air * 0.55;
+    shRX -= air * 0.12;
+    shRZ -= air * 0.3;
+
+    // --- вздрогнул от попадания
+    shLX = lerp(shLX, -0.55, hurtAmt * 0.55);
+    elLX = lerp(elLX, -1.15, hurtAmt * 0.45);
+
+    // --- удар рукой/битой
     if (this.meleeT >= 0) {
-      const t = clamp(this.meleeT, 0, 1);
-      const wind = clamp(t / 0.32, 0, 1);
-      const strike = clamp((t - 0.32) / 0.4, 0, 1);
-      const e = strike * strike;
-      shRX = -0.4 - 2.2 * wind + 2.55 * e;
-      shRZ = -0.2 - 0.55 * wind + 1.35 * e;
-      elRX = -0.2 - 0.8 * wind + 0.55 * e;
-      shLX = lerp(shLX, -0.5, 0.5);
+      shRX = -0.45 - 2.25 * meleeWind + 2.65 * meleeStrike;
+      shRZ = -0.2 - 0.55 * meleeWind + 1.4 * meleeStrike;
+      elRX = -0.2 - 0.85 * meleeWind + 0.6 * meleeStrike;
+      shLX = lerp(shLX, -0.52, 0.55);
+      elLX = lerp(elLX, -1.05, 0.55);
     }
 
-    shRX -= this.recoil * 0.28;
-    elRX -= this.recoil * 0.1;
+    const armSpeed = this.meleeT >= 0 ? 34 : 18;
+    this.shoulderL.shoulder.rotation.x = damp(this.shoulderL.shoulder.rotation.x, shLX, armSpeed, dt);
+    this.shoulderL.shoulder.rotation.z = damp(this.shoulderL.shoulder.rotation.z, shLZ, armSpeed, dt);
+    this.shoulderL.elbow.rotation.x = damp(this.shoulderL.elbow.rotation.x, elLX, armSpeed, dt);
+    this.shoulderR.shoulder.rotation.x = damp(this.shoulderR.shoulder.rotation.x, shRX, armSpeed, dt);
+    this.shoulderR.shoulder.rotation.z = damp(this.shoulderR.shoulder.rotation.z, shRZ, armSpeed, dt);
+    this.shoulderR.elbow.rotation.x = damp(this.shoulderR.elbow.rotation.x, elRX, armSpeed, dt);
 
-    this.shoulderL.shoulder.rotation.x = damp(this.shoulderL.shoulder.rotation.x, shLX, 18, dt);
-    this.shoulderL.shoulder.rotation.z = damp(this.shoulderL.shoulder.rotation.z, shLZ, 18, dt);
-    this.shoulderL.elbow.rotation.x = damp(this.shoulderL.elbow.rotation.x, elLX, 18, dt);
-    this.shoulderR.shoulder.rotation.x = damp(this.shoulderR.shoulder.rotation.x, shRX, this.meleeT >= 0 ? 32 : 18, dt);
-    this.shoulderR.shoulder.rotation.z = damp(this.shoulderR.shoulder.rotation.z, shRZ, this.meleeT >= 0 ? 32 : 18, dt);
-    this.shoulderR.elbow.rotation.x = damp(this.shoulderR.elbow.rotation.x, elRX, this.meleeT >= 0 ? 32 : 18, dt);
+    // ===================================================== голова
+    const headYaw = (s.headYaw ?? 0) * (1 - aim * 0.85);
+    const headPitch = (s.headPitch ?? 0)
+      - aim * 0.06
+      + rel * 0.16
+      + (s.dead ? -0.35 : 0)
+      - (torsoX - 0.03) * 0.5;
+    this.head.rotation.y = damp(this.head.rotation.y, clamp(headYaw, -0.9, 0.9), 9, dt);
+    this.head.rotation.x = damp(this.head.rotation.x, clamp(headPitch, -0.6, 0.5), 9, dt);
+    this.head.rotation.z = damp(
+      this.head.rotation.z,
+      Math.sin(this.time * 0.9) * 0.03 * idleAmt - hurtAmt * 0.12 + meleeStrike * 0.08,
+      8, dt,
+    );
 
-    // --- head ---
-    const headYaw = (s.headYaw ?? 0) * (1 - aim * 0.8);
-    const headPitch = (s.headPitch ?? 0) - aim * 0.05 + (s.dead ? -0.3 : 0);
-    this.head.rotation.y = damp(this.head.rotation.y, clamp(headYaw, -0.8, 0.8), 8, dt);
-    this.head.rotation.x = damp(this.head.rotation.x, clamp(headPitch, -0.5, 0.45), 8, dt);
-
-    // death fall
+    // ===================================================== падение
     if (s.dead) {
-      this.body.rotation.z = damp(this.body.rotation.z, (s.fallSide ?? 1) * 1.5 * this.deadBlend, 5, dt);
-      this.body.position.y = damp(this.body.position.y, -0.02, 5, dt);
+      // сначала подкашиваются ноги, потом корпус заваливается
+      const k = this.deadBlend;
+      this.body.rotation.z = damp(this.body.rotation.z, (s.fallSide ?? 1) * 1.5 * k, 5.5, dt);
+      this.body.rotation.x = damp(this.body.rotation.x, 0.12 * k, 5, dt);
+      this.body.position.y = damp(this.body.position.y, -0.05 * k, 5, dt);
+      this.hipL.knee.rotation.x = damp(this.hipL.knee.rotation.x, 0.3 + 0.9 * k, 6, dt);
+      this.hipR.knee.rotation.x = damp(this.hipR.knee.rotation.x, 0.2 + 0.6 * k, 6, dt);
     } else {
       this.body.rotation.z = damp(this.body.rotation.z, 0, 8, dt);
+      this.body.rotation.x = damp(this.body.rotation.x, 0, 8, dt);
       this.body.position.y = damp(this.body.position.y, 0, 8, dt);
     }
   }

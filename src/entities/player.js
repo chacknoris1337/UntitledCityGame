@@ -53,6 +53,7 @@ export class Player {
     this.dead = false;
     this.deadTimer = 0;
     this.invuln = 0;
+    this.hurtT = 0;
     this.footTimer = 0;
     this.stepCount = 0;
 
@@ -190,6 +191,7 @@ export class Player {
     if (this.dead || this.invuln > 0) return;
     this.health -= amount;
     this.invuln = 0.12;
+    this.hurtT = 0.35;
     this.game.audio.hurt();
     this.game.effects.addShake(0.42);
     this.game.hud.damageFlash(fromPos ? Math.atan2(fromPos.x - this.position.x, fromPos.z - this.position.z) : null);
@@ -232,6 +234,7 @@ export class Player {
 
   update(dt, input, cam) {
     this.invuln = Math.max(0, this.invuln - dt);
+    this.hurtT = Math.max(0, this.hurtT - dt);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.recoil = damp(this.recoil, 0, 8, dt);
     this.wantedTimer = Math.max(0, this.wantedTimer - dt);
@@ -366,6 +369,11 @@ export class Player {
       recoil: this.recoil,
       headPitch: -cam.pitch * 0.35,
       dead: false,
+      airborne: !this.grounded,
+      vy: this.vy,
+      reloading: this.weapon.reloading > 0,
+      twoHanded: this.weapon.isTwoHanded,
+      hurt: this.hurtT > 0 ? 1 : 0,
     });
 
     // ---- shooting input
